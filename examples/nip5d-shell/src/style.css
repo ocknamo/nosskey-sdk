@@ -141,8 +141,15 @@ code {
 }
 
 .hint.warn {
-  opacity: 0.95;
-  color: #e8590c;
+  opacity: 1;
+  /* 明るい背景でも小さい文字で WCAG AA（4.5:1）を満たす色 */
+  color: #b4440a;
+}
+
+@media (prefers-color-scheme: dark) {
+  .hint.warn {
+    color: #ff8a4c;
+  }
 }
 
 .stage {
