@@ -1,6 +1,8 @@
+/* PoC 用の最小限のスタイル。配色はシステムカラー（Canvas / CanvasText）に任せる。 */
 :root {
   color-scheme: light dark;
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-family: system-ui, sans-serif;
+  font-size: 14px;
   line-height: 1.5;
 }
 
@@ -10,16 +12,7 @@
 
 body {
   margin: 0;
-  padding: 24px;
-  background: #f6f7f9;
-  color: #1b1e24;
-}
-
-@media (prefers-color-scheme: dark) {
-  body {
-    background: #121418;
-    color: #e7e9ee;
-  }
+  padding: 16px;
 }
 
 #app {
@@ -27,180 +20,113 @@ body {
   margin: 0 auto;
 }
 
-h1 {
-  margin: 0 0 8px;
-  font-size: 1.6rem;
-}
-
-.subtitle {
-  margin: 0 0 24px;
-  opacity: 0.75;
-  font-size: 0.95rem;
-}
-
 section {
-  background: rgba(127, 127, 127, 0.08);
-  border: 1px solid rgba(127, 127, 127, 0.2);
+  border: 1px solid #8884;
   border-radius: 8px;
-  padding: 16px;
-  margin-bottom: 16px;
+  padding: 12px 16px;
+  margin-bottom: 12px;
 }
 
 section h2 {
-  margin: 0 0 12px;
+  margin: 0 0 8px;
   font-size: 1rem;
-  font-weight: 600;
 }
 
 label {
   display: block;
+  margin: 8px 0 4px;
   font-size: 0.85rem;
-  margin: 8px 0 6px;
-  opacity: 0.8;
 }
 
-input[type="text"],
+input,
 select,
 textarea {
   width: 100%;
-  padding: 8px 10px;
-  border: 1px solid rgba(127, 127, 127, 0.35);
-  border-radius: 6px;
-  background: transparent;
-  color: inherit;
+  padding: 6px 8px;
   font: inherit;
-}
-
-textarea {
-  resize: vertical;
 }
 
 .row {
   display: flex;
-  gap: 8px;
   flex-wrap: wrap;
+  gap: 8px;
   align-items: center;
-  margin-top: 12px;
+  margin-top: 8px;
 }
 
 button {
-  padding: 8px 14px;
-  border: 1px solid rgba(127, 127, 127, 0.35);
-  border-radius: 6px;
-  background: #4c6ef5;
-  color: white;
+  padding: 6px 12px;
   font: inherit;
-  cursor: pointer;
-}
-
-button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-button.secondary {
-  background: transparent;
-  color: inherit;
 }
 
 pre {
-  margin: 12px 0 0;
-  padding: 12px;
-  background: #0b0d10;
-  color: #d4d8e0;
-  border-radius: 6px;
+  margin: 8px 0 0;
+  padding: 8px;
   max-height: 320px;
   overflow: auto;
   white-space: pre-wrap;
   word-break: break-word;
-  font-size: 0.82rem;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.8rem;
+  background: #8882;
 }
 
 code {
   overflow-wrap: anywhere;
 }
 
-.status {
+.subtitle,
+.hint {
+  margin: 0 0 8px;
   font-size: 0.85rem;
   opacity: 0.8;
 }
 
+/* 明るい背景でも暗い背景でも、小さい文字で WCAG AA（4.5:1）を満たす色 */
+.hint.warn {
+  opacity: 1;
+  color: light-dark(#b4440a, #ff8a4c);
+}
+
 .status.ok {
-  color: #2f9e44;
+  color: light-dark(#1f7a33, #51cf66);
 }
 
 .status.err {
-  color: #e03131;
-}
-
-.hint {
-  margin: 0 0 12px;
-  font-size: 0.85rem;
-  opacity: 0.75;
-}
-
-.hint.warn {
-  opacity: 1;
-  /* 明るい背景でも小さい文字で WCAG AA（4.5:1）を満たす色 */
-  color: #b4440a;
-}
-
-@media (prefers-color-scheme: dark) {
-  .hint.warn {
-    color: #ff8a4c;
-  }
+  color: light-dark(#c92a2a, #ff6b6b);
 }
 
 .stage {
   display: block;
   width: 100%;
   height: 640px;
-  border: 1px solid rgba(127, 127, 127, 0.35);
-  border-radius: 6px;
-  background: transparent;
+  border: 1px solid #8886;
 }
 
 .confirm-dialog {
   width: min(480px, calc(100% - 32px));
-  border: 1px solid rgba(127, 127, 127, 0.35);
   border-radius: 8px;
-  padding: 20px;
-  color: inherit;
-  background: #ffffff;
-}
-
-@media (prefers-color-scheme: dark) {
-  .confirm-dialog {
-    background: #1b1e24;
-  }
 }
 
 .confirm-dialog::backdrop {
-  background: rgba(0, 0, 0, 0.6);
-}
-
-.confirm-dialog h2 {
-  margin: 0 0 8px;
-  font-size: 1.05rem;
+  background: #0009;
 }
 
 .confirm-dialog__eyebrow {
-  margin: 0 0 4px;
+  margin: 0;
   font-size: 0.75rem;
   font-weight: 700;
-  color: #e8590c;
 }
 
 .confirm-dialog__actions {
   justify-content: flex-end;
 }
 
+/* nosskey の同意ダイアログ（署名 iframe）を必要なときだけ前面に出す */
 .iframe-modal {
   position: fixed;
   inset: 0;
-  display: none;
   z-index: 2000;
+  display: none;
 }
 
 .iframe-modal[aria-hidden="false"] {
@@ -210,7 +136,7 @@ code {
 .iframe-modal__backdrop {
   position: absolute;
   inset: 0;
-  background: rgba(0, 0, 0, 0.55);
+  background: #0009;
 }
 
 .iframe-modal__card {
@@ -218,25 +144,15 @@ code {
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
-  width: min(360px, 92vw);
-  height: min(440px, 85vh);
-  background: #ffffff;
+  width: min(400px, 92vw);
+  height: min(480px, 85vh);
   border-radius: 12px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
   overflow: hidden;
-}
-
-@media (min-width: 600px) {
-  .iframe-modal__card {
-    width: 400px;
-    height: 480px;
-  }
+  background: Canvas;
 }
 
 .iframe-modal__card > iframe {
   width: 100%;
   height: 100%;
   border: 0;
-  display: block;
-  background: transparent;
 }
