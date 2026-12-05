@@ -45,6 +45,16 @@ jobs:
         run: npm run build
         working-directory: examples/parent-sample
 
+      # NIP-5D shell PoC を parent-sample のサブパス（/nosskey-sdk/nip5d-shell/）に同居させる
+      - name: Build nip5d-shell
+        run: npm run build
+        working-directory: examples/nip5d-shell
+
+      - name: Place nip5d-shell under parent-sample
+        run: |
+          mkdir -p examples/parent-sample/dist/nip5d-shell
+          cp -r examples/nip5d-shell/dist/. examples/parent-sample/dist/nip5d-shell/
+
       - name: Configure Pages
         uses: actions/configure-pages@v6
 

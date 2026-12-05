@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <!--
+      外側 shell の CSP。nosskey の署名 iframe と、同一オリジンの stage.html だけを
+      埋め込めるようにする。napplet はこの文書には置かない（stage.html 側で
+      frame-src 'none' の下に置く）。Vite の dev を壊さないよう frame-src だけを指定する。
+      http://localhost:* はローカルの svelte-app（iframe ホスト）用。
+    -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="frame-src 'self' https://nosskey.app http://localhost:*"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>NIP-5D shell PoC (nosskey signer)</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <h1>NIP-5D shell PoC</h1>
+      <p class="subtitle">
+        nosskey を signer にした NIP-5D napplet shell の検証用ページです。napplet は下の
+        stage の中で <code>sandbox="allow-scripts"</code> の iframe として動き、署名と暗号化は
+        すべてこのページが nosskey 経由で行います。
+      </p>
+
+      <section>
+        <h2>1. nosskey に接続してログイン</h2>
+        <label for="iframe-url">署名 iframe の URL</label>
+        <input id="iframe-url" type="text" list="iframe-url-options" value="https://nosskey.app/#/iframe" />
+        <datalist id="iframe-url-options">
+          <option value="https://nosskey.app/#/iframe"></option>
+          <option value="http://localhost/#/iframe"></option>
+        </datalist>
+        <p class="hint">
+          ローカルの svelte-app を使うときはポート 80 で起動してください（svelte-app は rpId に
+          <code>location.host</code> を使うため、ポート付きのホストではパスキーを作れません）。
+        </p>
+        <div class="row">
+          <button type="button" id="connect">接続してログイン</button>
+          <button type="button" id="disconnect" class="secondary" disabled>切断</button>
+          <span id="status" class="status">未接続</span>
+        </div>
+        <p class="hint">pubkey: <code id="pubkey">-</code></p>
+      </section>
+
+      <section>
+        <h2>2. リレー</h2>
+        <p class="hint">
+          nosskey の <code>getRelays()</code> の結果を使います。空のときだけ下の入力欄（カンマ区切り）を使います。
+        </p>
+        <input id="fallback-relays" type="text" value="wss://relay.damus.io" />
+        <pre id="relays-output">未取得</pre>
+      </section>
+
+      <section>
+        <h2>3. stage（napplet の実行場所）</h2>
+        <p class="hint warn">
+          本番の nosskey.app を signer にすると、napplet のボタン 2（publish）と 3（publishEncrypted）は
+          あなたのアカウントのリレーに実際にイベントを送ります。試すときはテスト用のアカウントを使ってください。
+        </p>
+        <!-- 相対パスにする（Vite は iframe の src を base に合わせて書き換えないため）。 -->
+        <iframe id="stage" class="stage" src="stage.html" title="napplet stage"></iframe>
+      </section>
+
+      <section>
+        <h2>4. 確認用：暗号文の復号</h2>
+        <p class="hint">
+          napplet が <code>relay.publishEncrypted</code> で送った暗号文を、shell 側で復号して確かめます（napplet には復号を提供しません）。
+          直近に署名した暗号化イベントが自動で入ります。
+        </p>
+        <label for="decrypt-peer">相手の pubkey（hex）</label>
+        <input id="decrypt-peer" type="text" />
+        <label for="decrypt-scheme">方式</label>
+        <select id="decrypt-scheme">
+          <option value="nip44" selected>nip44</option>
+          <option value="nip04">nip04</option>
+        </select>
+        <label for="decrypt-ciphertext">暗号文</label>
+        <textarea id="decrypt-ciphertext" rows="3"></textarea>
+        <div class="row">
+          <button type="button" id="decrypt" disabled>復号</button>
+        </div>
+        <pre id="decrypt-output">-</pre>
+      </section>
+
+      <section>
+        <h2>ログ</h2>
+        <pre id="log" class="log"></pre>
+      </section>
+    </div>
+
+    <dialog id="confirm-dialog" class="confirm-dialog">
+      <p class="confirm-dialog__eyebrow">napplet からの要求</p>
+      <h2 id="confirm-title">確認</h2>
+      <p class="hint">napplet: <code id="confirm-napplet"></code></p>
+      <pre id="confirm-details"></pre>
+      <div class="row confirm-dialog__actions">
+        <button type="button" id="confirm-deny" class="secondary">拒否</button>
+        <button type="button" id="confirm-allow">許可</button>
+      </div>
+    </dialog>
+
+    <div id="iframe-modal" class="iframe-modal" aria-hidden="true">
+      <div class="iframe-modal__backdrop"></div>
+      <div class="iframe-modal__card" role="dialog" aria-modal="true" aria-label="Nosskey signing"></div>
+    </div>
+    <script type="module" src="/src/shell/main.ts"></script>
+  </body>
+</html>

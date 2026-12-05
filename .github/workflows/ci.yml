@@ -39,6 +39,11 @@ jobs:
       - name: Build (tsup)
         run: npm run build
 
+      # examples/nip5d-shell は GitHub Pages で parent-sample と同じジョブから公開する。
+      # 型や build が壊れたまま main に入るとデプロイごと止まるため、PR の段階で検出する。
+      - name: Build nip5d-shell (tsc + vite)
+        run: npm run build -w nip5d-shell
+
       - name: Test with coverage (vitest)
         run: npm run test:coverage
 
