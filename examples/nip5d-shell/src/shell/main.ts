@@ -32,9 +32,15 @@ const ui = {
   modalCard: requireEl<HTMLDivElement>('#iframe-modal .iframe-modal__card'),
 };
 
+/** ログに残す最大行数。napplet のメッセージで際限なく伸びないようにする。 */
+const MAX_LOG_LINES = 300;
+const logLines: string[] = [];
+
 function log(line: string): void {
   const ts = new Date().toISOString().slice(11, 23);
-  ui.log.textContent += `[${ts}] ${line}\n`;
+  logLines.push(`[${ts}] ${line}`);
+  if (logLines.length > MAX_LOG_LINES) logLines.splice(0, logLines.length - MAX_LOG_LINES);
+  ui.log.textContent = `${logLines.join('\n')}\n`;
   ui.log.scrollTop = ui.log.scrollHeight;
 }
 
@@ -43,7 +49,7 @@ function setStatus(text: string, variant: '' | 'ok' | 'err' = ''): void {
   ui.status.className = variant ? `status ${variant}` : 'status';
 }
 
-const confirm = createConfirmDialog({
+const confirmDialog = createConfirmDialog({
   dialog: requireEl<HTMLDialogElement>('#confirm-dialog'),
   title: requireEl<HTMLElement>('#confirm-title'),
   napplet: requireEl<HTMLElement>('#confirm-napplet'),
@@ -54,8 +60,8 @@ const confirm = createConfirmDialog({
 
 const host = createShellHost({
   confirm: async (request) => {
-    log(`確認: ${request.action} from ${request.source.dTag}`);
-    const answer = await confirm(request);
+    log(`確認: kind ${request.event.kind} from ${request.source.dTag}`);
+    const answer = await confirmDialog.confirm(request);
     log(`確認結果: ${answer ? '許可' : '拒否'}`);
     return answer;
   },
@@ -65,10 +71,12 @@ const host = createShellHost({
       .split(',')
       .map((value) => value.trim())
       .filter(Boolean),
+  onForgetNapplet: (windowId) => confirmDialog.cancelWindow(windowId),
 });
 
 // stage（同一オリジン）から参照される。napplet（opaque origin）からは参照できない。
-window.__nip5dShell = host.api;
+// 同一オリジンの文書なら誰でも呼べるため、このオリジンに他のページを置かない前提（README 参照）。
+window.__nip5dShell = Object.freeze(host.api);
 
 let client: NosskeyIframeClient | null = null;
 
@@ -89,6 +97,12 @@ function recordEncrypted(base: NosskeyIframeClient): BaseSigner {
     async (peer: string, plaintext: string): Promise<string> => {
       const ciphertext = await base[scheme].encrypt(peer, plaintext);
       lastPlainByCipher.set(ciphertext, { scheme, peer });
+      // 署名されずに残った記録が溜まらないよう、古いものから捨てる。
+      while (lastPlainByCipher.size > 16) {
+        const oldest = lastPlainByCipher.keys().next().value;
+        if (oldest === undefined) break;
+        lastPlainByCipher.delete(oldest);
+      }
       return ciphertext;
     };
   return {

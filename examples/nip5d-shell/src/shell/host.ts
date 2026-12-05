@@ -3,13 +3,20 @@
  * ShellHostApi を組み立てる。DOM には依存しない。
  */
 import type { NappletSource, Nip5dSigner, RelayMap, ShellHostApi } from '../contract.js';
-import { type BaseSigner, type Confirm, createConfirmedSigner } from './signer.js';
+import {
+  type BaseSigner,
+  type Confirm,
+  createConfirmedSigner,
+  type PendingEncryption,
+} from './signer.js';
 
 export interface ShellHostOptions {
   confirm: Confirm;
   log: (line: string) => void;
   /** リレー設定が空のときに使うリレー URL 群（入力欄の値）。 */
   getFallbackRelays: () => string[];
+  /** napplet が取り除かれたときに呼ばれる（待ち中の確認の取り消しなど）。 */
+  onForgetNapplet?: (windowId: string) => void;
 }
 
 export interface ShellHost {
@@ -47,8 +54,8 @@ export function createShellHost(options: ShellHostOptions): ShellHost {
   let base: BaseSigner | null = null;
   let pubkey: string | null = null;
   let relays: RelayMap = {};
-  // publishEncrypted の「暗号化 → 署名」を 1 回の確認で済ませるための記録。napplet ごとに分ける。
-  const pendingByWindow = new Map<string, Set<string>>();
+  // publishEncrypted の署名確認で平文を見せるための暗号化記録。napplet ごとに分ける。
+  const pendingByWindow = new Map<string, Map<string, PendingEncryption>>();
   const listeners = new Set<(pubkey: string) => void>();
 
   const notify = (value: string) => {
@@ -70,7 +77,7 @@ export function createShellHost(options: ShellHostOptions): ShellHost {
       if (!base || !pubkey) return null;
       let pending = pendingByWindow.get(source.windowId);
       if (!pending) {
-        pending = new Set();
+        pending = new Map();
         pendingByWindow.set(source.windowId, pending);
       }
       return createConfirmedSigner({
@@ -79,8 +86,12 @@ export function createShellHost(options: ShellHostOptions): ShellHost {
         confirm: options.confirm,
         pubkey,
         relays,
-        pendingCiphertexts: pending,
+        pendingEncryptions: pending,
       });
+    },
+    forgetNapplet(windowId) {
+      pendingByWindow.delete(windowId);
+      options.onForgetNapplet?.(windowId);
     },
     log: options.log,
     onIdentityChanged(listener) {

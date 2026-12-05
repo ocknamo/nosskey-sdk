@@ -60,8 +60,9 @@ describe('mountNapplet', () => {
           order.push('setEnvironment');
         }),
       },
-      observeFrame: vi.fn(() => {
-        order.push('observe');
+      observeFrame: vi.fn((frame: HTMLIFrameElement) => {
+        // srcdoc は observeFrame の後に代入されなければならない。
+        order.push(frame.getAttribute('srcdoc') ? 'observe-after-srcdoc' : 'observe');
         return () => order.push('stop');
       }),
       resolveEnvironment: vi.fn(() =>

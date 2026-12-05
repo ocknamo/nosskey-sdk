@@ -38,16 +38,24 @@ export interface BaseSigner {
 
 export type EncryptionScheme = 'nip44' | 'nip04';
 
-/** shell の確認ダイアログに渡す内容。 */
-export type ConfirmRequest =
-  | { action: 'sign'; source: NappletSource; event: EventTemplate }
-  | {
-      action: 'encrypt';
-      source: NappletSource;
-      scheme: EncryptionScheme;
-      peerPubkey: string;
-      plaintext: string;
-    };
+/** shell 自身が暗号化した内容の記録（publishEncrypted の署名確認で平文を見せるため）。 */
+export interface PendingEncryption {
+  scheme: EncryptionScheme;
+  peerPubkey: string;
+  plaintext: string;
+}
+
+/**
+ * shell の確認ダイアログに渡す内容。確認は署名の直前に 1 回だけ行い、
+ * 署名されるイベント全体（kind・tags・created_at を含む）を必ず見せる。
+ * publishEncrypted の場合は、暗号化前の平文と宛先も `encryption` で併せて見せる。
+ */
+export interface ConfirmRequest {
+  action: 'sign';
+  source: NappletSource;
+  event: EventTemplate;
+  encryption?: PendingEncryption;
+}
 
 export type Confirm = (request: ConfirmRequest) => Promise<boolean>;
 
@@ -59,9 +67,16 @@ export interface ConfirmedSignerOptions {
   pubkey: string;
   /** ログイン時に取得済みのリレー設定。 */
   relays: RelayMap;
-  /** 直前に shell 自身が暗号化した暗号文。署名時の確認省略に使う（呼び出し側で共有）。 */
-  pendingCiphertexts?: Set<string>;
+  /**
+   * shell 自身が暗号化した暗号文 → 暗号化の内容。napplet ごとに呼び出し側で共有する。
+   * 署名確認で平文を見せることと、暗号文らしい content の拒否から除外することにだけ使う。
+   * 確認そのものは省略しない。
+   */
+  pendingEncryptions?: Map<string, PendingEncryption>;
 }
+
+/** napplet 1 つあたりに保持する暗号化記録の上限（署名されずに残ったものの掃除を兼ねる）。 */
+export const MAX_PENDING_ENCRYPTIONS = 16;
 
 export class SignerDeniedError extends Error {
   constructor(message: string) {
@@ -122,15 +137,19 @@ function toSignedEvent(event: Awaited<ReturnType<BaseSigner['signEvent']>>): Sig
  */
 export function createConfirmedSigner(options: ConfirmedSignerOptions): Nip5dSigner {
   const { base, source, confirm, pubkey, relays } = options;
-  const pendingCiphertexts = options.pendingCiphertexts ?? new Set<string>();
+  const pendingEncryptions = options.pendingEncryptions ?? new Map<string, PendingEncryption>();
 
   const encryptWith = (scheme: EncryptionScheme): EncryptionApi => ({
+    // 暗号化の結果は napplet に返らず、runtime が続けて signEvent に渡す（publishEncrypted）。
+    // そのため shell の確認は署名時にまとめて行い、ここでは暗号化の内容を記録するだけにする。
     async encrypt(peerPubkey, plaintext) {
-      const ok = await confirm({ action: 'encrypt', source, scheme, peerPubkey, plaintext });
-      if (!ok) throw new SignerDeniedError(`${scheme} encryption denied by shell user`);
       const ciphertext = await base[scheme].encrypt(peerPubkey, plaintext);
-      // 直後の signEvent は同じ要求（publishEncrypted）の続きなので確認を省く。
-      pendingCiphertexts.add(ciphertext);
+      pendingEncryptions.set(ciphertext, { scheme, peerPubkey, plaintext });
+      while (pendingEncryptions.size > MAX_PENDING_ENCRYPTIONS) {
+        const oldest = pendingEncryptions.keys().next().value;
+        if (oldest === undefined) break;
+        pendingEncryptions.delete(oldest);
+      }
       return ciphertext;
     },
     async decrypt() {
@@ -147,16 +166,21 @@ export function createConfirmedSigner(options: ConfirmedSignerOptions): Nip5dSig
     },
     async signEvent(template) {
       const event = normalizeTemplate(template);
-      const fromOwnEncryption = pendingCiphertexts.delete(event.content);
-      if (!fromOwnEncryption) {
-        if (looksLikeCiphertext(event.content)) {
-          throw new SignerDeniedError(
-            'refusing to sign content that looks like ciphertext (use relay.publishEncrypted)'
-          );
-        }
-        const ok = await confirm({ action: 'sign', source, event });
-        if (!ok) throw new SignerDeniedError('signing denied by shell user');
+      const encryption = pendingEncryptions.get(event.content);
+      // 記録は一度きり。同じ暗号文を別のイベントで再利用させない。
+      pendingEncryptions.delete(event.content);
+      if (!encryption && looksLikeCiphertext(event.content)) {
+        throw new SignerDeniedError(
+          'refusing to sign content that looks like ciphertext (use relay.publishEncrypted)'
+        );
       }
+      const ok = await confirm({
+        action: 'sign',
+        source,
+        event,
+        ...(encryption ? { encryption } : {}),
+      });
+      if (!ok) throw new SignerDeniedError('signing denied by shell user');
       return toSignedEvent(await base.signEvent(event));
     },
     nip44: encryptWith('nip44'),

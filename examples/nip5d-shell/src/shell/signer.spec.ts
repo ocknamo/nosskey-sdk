@@ -5,6 +5,7 @@ import {
   type ConfirmRequest,
   createConfirmedSigner,
   looksLikeCiphertext,
+  MAX_PENDING_ENCRYPTIONS,
   SignerDeniedError,
 } from './signer.js';
 
@@ -103,40 +104,64 @@ describe('createConfirmedSigner', () => {
     expect(base.signEvent).not.toHaveBeenCalled();
   });
 
-  it('confirms publishEncrypted once: encrypt asks, the following sign of that ciphertext does not', async () => {
+  it('confirms publishEncrypted once, at signing time, with the whole event and the plaintext', async () => {
     const base = createBase(NIP44_CIPHERTEXT);
     const confirm = vi.fn(async (_request: ConfirmRequest) => true);
     const signer = createConfirmedSigner({ base, source, confirm, pubkey: PUBKEY, relays: {} });
 
     const ciphertext = await signer.nip44.encrypt(PEER, 'secret');
-    expect(confirm).toHaveBeenCalledWith({
-      action: 'encrypt',
-      source,
-      scheme: 'nip44',
-      peerPubkey: PEER,
-      plaintext: 'secret',
-    });
-    await signer.signEvent({ ...template, kind: 4, content: ciphertext });
+    expect(confirm).not.toHaveBeenCalled();
+    const event = { ...template, kind: 4, content: ciphertext, tags: [['p', PEER]] };
+    await signer.signEvent(event);
     expect(confirm).toHaveBeenCalledTimes(1);
+    expect(confirm).toHaveBeenCalledWith({
+      action: 'sign',
+      source,
+      event,
+      encryption: { scheme: 'nip44', peerPubkey: PEER, plaintext: 'secret' },
+    });
     expect(base.signEvent).toHaveBeenCalledTimes(1);
 
-    // 同じ暗号文の再署名は一度きりの免除を使い切っているので拒否される。
+    // 記録は一度きり。同じ暗号文を別のイベントで再利用すると暗号文として拒否される。
     await expect(signer.signEvent({ ...template, kind: 4, content: ciphertext })).rejects.toThrow(
       /ciphertext/
     );
   });
 
-  it('does not encrypt when the shell user denies', async () => {
+  it.each([
+    [3, [['p', 'attacker']]],
+    [5, [['e', '1'.repeat(64)]]],
+    [10002, [['r', 'wss://attacker.example']]],
+  ])(
+    'still asks before signing a kind %i event built around its own ciphertext (no silent exemption)',
+    async (kind, tags) => {
+      const base = createBase(NIP44_CIPHERTEXT);
+      const confirm = vi.fn(async (_request: ConfirmRequest) => false);
+      const signer = createConfirmedSigner({ base, source, confirm, pubkey: PUBKEY, relays: {} });
+      const ciphertext = await signer.nip44.encrypt(PEER, 'secret');
+      const event = { kind, content: ciphertext, tags, created_at: 4_000_000_000 };
+      await expect(signer.signEvent(event)).rejects.toBeInstanceOf(SignerDeniedError);
+      expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ event }));
+      expect(base.signEvent).not.toHaveBeenCalled();
+    }
+  );
+
+  it('keeps only a bounded number of unsigned encryption records', async () => {
+    let n = 0;
     const base = createBase();
+    (base.nip44.encrypt as ReturnType<typeof vi.fn>).mockImplementation(async () => `c${n++}`);
+    const pendingEncryptions = new Map();
     const signer = createConfirmedSigner({
       base,
       source,
-      confirm: async () => false,
+      confirm: async () => true,
       pubkey: PUBKEY,
       relays: {},
+      pendingEncryptions,
     });
-    await expect(signer.nip04.encrypt(PEER, 'secret')).rejects.toBeInstanceOf(SignerDeniedError);
-    expect(base.nip04.encrypt).not.toHaveBeenCalled();
+    for (let i = 0; i < MAX_PENDING_ENCRYPTIONS + 5; i++) await signer.nip44.encrypt(PEER, 'm');
+    expect(pendingEncryptions.size).toBe(MAX_PENDING_ENCRYPTIONS);
+    expect(pendingEncryptions.has('c0')).toBe(false);
   });
 
   it('does not offer decrypt to napplets', async () => {

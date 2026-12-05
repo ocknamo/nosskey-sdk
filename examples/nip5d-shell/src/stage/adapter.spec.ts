@@ -1,3 +1,4 @@
+import { resolveShellEnvironment } from '@kehto/shell';
 import { describe, expect, it, vi } from 'vitest';
 import type { Nip5dSigner, ShellHostApi } from '../contract.js';
 import {
@@ -17,6 +18,7 @@ function host(overrides: Partial<ShellHostApi> = {}): ShellHostApi {
     getReadRelays: () => ['wss://r'],
     getWriteRelays: () => ['wss://r'],
     getSigner: vi.fn(() => null),
+    forgetNapplet: vi.fn(),
     log: vi.fn(),
     onIdentityChanged: () => () => {},
     ...overrides,
@@ -78,6 +80,24 @@ describe('createStageAdapter', () => {
     });
     expect(adapter.capabilities?.disabledDomains).toEqual(DISABLED_DOMAINS);
     expect(Object.keys(adapter.services ?? {}).sort()).toEqual(['identity', 'relay']);
+    // kehto が実際に組み立てる環境で確かめる（定数の比較だけにしない）。
+    const environment = resolveShellEnvironment(adapter, { dTag: 'n', aggregateHash: 'h' });
+    expect([...environment.capabilities.domains].sort()).toEqual(['identity', 'relay', 'shell']);
+  });
+
+  it('narrows to the allowlist even if kehto offers more domains', () => {
+    const adapter = createStageAdapter({
+      host: host(),
+      pool,
+      resolveSource: () => undefined,
+      onRevoked: vi.fn(),
+      log: vi.fn(),
+    });
+    const narrowed = adapter.capabilities?.resolveEnvironment?.(
+      { dTag: 'n', aggregateHash: 'h' },
+      { domains: ['shell', 'relay', 'identity', 'future-domain'], services: ['relay', 'x'] }
+    );
+    expect(narrowed).toEqual({ domains: ['shell', 'relay', 'identity'], services: ['relay'] });
     expect(adapter.aclDefaultPolicy).toBe('permissive');
   });
 

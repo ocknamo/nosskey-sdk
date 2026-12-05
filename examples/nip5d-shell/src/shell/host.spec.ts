@@ -96,32 +96,42 @@ describe('createShellHost', () => {
     expect(opts.confirm).toHaveBeenCalledWith(expect.objectContaining({ action: 'sign', source }));
   });
 
-  it('keeps the encrypt-then-sign exemption per napplet window', async () => {
+  it('shows the plaintext only to the napplet that asked for the encryption', async () => {
     const opts = options();
     const host = createShellHost(opts);
     const b = base();
     (b.nip44.encrypt as ReturnType<typeof vi.fn>).mockResolvedValue('plain-looking-cipher');
     host.login(b, PUBKEY, {});
     await host.api.getSigner(source)?.nip44.encrypt('e'.repeat(64), 'secret');
-    expect(opts.confirm).toHaveBeenCalledTimes(1);
+    expect(opts.confirm).not.toHaveBeenCalled();
 
-    // 別の napplet が同じ文字列を署名しようとしても免除は使えない。
+    const event = { kind: 4, content: 'plain-looking-cipher', tags: [], created_at: 1 };
+    // 別の napplet が同じ文字列を署名させても、暗号化記録は使われない。
     const other = { ...source, windowId: 'w:2' };
-    await host.api.getSigner(other)?.signEvent({
-      kind: 4,
-      content: 'plain-looking-cipher',
-      tags: [],
-      created_at: 1,
-    });
-    expect(opts.confirm).toHaveBeenCalledTimes(2);
+    await host.api.getSigner(other)?.signEvent(event);
+    expect(opts.confirm).toHaveBeenLastCalledWith({ action: 'sign', source: other, event });
 
-    // 同じ napplet なら（新しい signer オブジェクトでも）免除が効く。
-    await host.api.getSigner(source)?.signEvent({
-      kind: 4,
-      content: 'plain-looking-cipher',
-      tags: [],
-      created_at: 1,
-    });
-    expect(opts.confirm).toHaveBeenCalledTimes(2);
+    // 同じ napplet なら（新しい signer オブジェクトでも）平文付きで確認する。
+    await host.api.getSigner(source)?.signEvent(event);
+    expect(opts.confirm).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        source,
+        encryption: expect.objectContaining({ plaintext: 'secret' }),
+      })
+    );
+  });
+
+  it('forgets a removed napplet’s encryption records and tells the shell', async () => {
+    const opts = { ...options(), onForgetNapplet: vi.fn() };
+    const host = createShellHost(opts);
+    const b = base();
+    (b.nip44.encrypt as ReturnType<typeof vi.fn>).mockResolvedValue('plain-looking-cipher');
+    host.login(b, PUBKEY, {});
+    await host.api.getSigner(source)?.nip44.encrypt('e'.repeat(64), 'secret');
+    host.api.forgetNapplet(source.windowId);
+    expect(opts.onForgetNapplet).toHaveBeenCalledWith(source.windowId);
+    const event = { kind: 4, content: 'plain-looking-cipher', tags: [], created_at: 1 };
+    await host.api.getSigner(source)?.signEvent(event);
+    expect(opts.confirm).toHaveBeenLastCalledWith({ action: 'sign', source, event });
   });
 });

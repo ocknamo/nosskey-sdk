@@ -58,6 +58,8 @@ export interface ShellHostApi {
   getWriteRelays(): string[];
   /** 指定 napplet 用の確認付き signer。未ログインなら null。 */
   getSigner(source: NappletSource): Nip5dSigner | null;
+  /** napplet が取り除かれたときに呼ぶ。その napplet の待ち中の確認と記録を捨てる。 */
+  forgetNapplet(windowId: string): void;
   /** 外側のログに 1 行追加する。 */
   log(line: string): void;
   /** ログイン状態の変化を購読する（ログアウト時は空文字）。 */

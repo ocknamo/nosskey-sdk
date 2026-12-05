@@ -21,7 +21,7 @@ index.html（外側 shell。CSP: frame-src 'self' https://nosskey.app http://loc
 
 kehto は、napplet を置く文書に `Content-Security-Policy: frame-src 'none'` を求めます（`renderNappletFramePolicyMeta()`）。napplet が最初の load より前に自分の frame を別 URL へ遷移させると、NIP-5D の「文書の差し替え」検出をすり抜けるためです。この CSP の下では URL を持つ iframe（nosskey.app）を置けません。そこで、nosskey を置く外側の文書と、napplet を置く stage 文書を分けています。
 
-- stage は外側と同一オリジンなので、`window.parent.__nip5dShell` を直接呼べます。
+- stage は外側と同一オリジンなので、`window.parent.__nip5dShell` を直接呼べます。逆に言えば、**同一オリジンの文書なら誰でも signer を借りられ、確認に表示する napplet 名も名乗れます**。そのため、このオリジンに他のページを置かないことが前提です（本番では API の受け渡し方を見直します）。
 - napplet は opaque origin（`allow-same-origin` なし）なので、`__nip5dShell` にも外側にも触れません。
 
 ### 署名の流れ
@@ -30,10 +30,12 @@ kehto は、napplet を置く文書に `Content-Security-Policy: frame-src 'none
 |---|---|
 | `identity.getPublicKey` | ログイン時に取得済みの pubkey を返す（nosskey には問い合わせない） |
 | `relay.publish`（未署名テンプレート） | shell の確認 → nosskey の `signEvent`（nosskey の同意）→ リレーへ送信 |
-| `relay.publishEncrypted` | shell の確認 → nosskey の `nip44`/`nip04.encrypt`（同意）→ `signEvent`（同意）→ 送信 |
+| `relay.publishEncrypted` | nosskey の `nip44`/`nip04.encrypt`（同意）→ shell の確認（イベント全体と平文・宛先）→ `signEvent`（同意）→ 送信 |
 | `relay.subscribe` | リレーから取得して返す（鍵は使わない） |
 
-- shell の確認ダイアログには、napplet の dTag と artifact ハッシュ（バイト列から計算した identity）を表示します。nosskey の同意ダイアログには shell のオリジンしか出ないためです。
+- shell の確認は**署名の直前に必ず 1 回**行い、署名されるイベント全体（kind・tags・created_at）を表示します。publishEncrypted では、runtime がテンプレートの content だけを暗号文に差し替えて署名に回すため、暗号化前の平文と宛先も同じ確認に表示します（暗号化の時点では kind などが分からないので、確認は署名時にまとめています）。created_at が現在時刻から 10 分以上ずれていると警告します。
+- 確認ダイアログには napplet の dTag と artifact ハッシュも表示します。nosskey の同意ダイアログには shell のオリジンしか出ないためです。ハッシュは shell がバイト列から計算した値で、dTag は napplet が `<meta name="napplet-id">` で自己申告した値です。
+- napplet 1 つあたりの確認待ちは 3 件までで、超えた分は表示せずに拒否します。napplet を破棄すると、その napplet の確認待ちは拒否で終わります。
 - `relay.publish` で暗号文らしい content が来た場合は署名しません（NIP-5D の SHOULD NOT。判定はヒューリスティック）。
 - napplet に `window.nostr`（NIP-07）は渡しません。napplet には decrypt も提供しません。
 
@@ -69,11 +71,12 @@ cd examples/svelte-app && npx vite --port 80 --strictPort
 
 ```sh
 npm run test -w nip5d-shell
+npm run build -w nip5d-shell   # tsc --noEmit を含む。ルートの build と CI には入っていない
 ```
 
 ユニットテストでは、以下を確かめています。
 
-- 確認付き signer：拒否したら nosskey に届かないこと、暗号文らしい内容を拒否すること、`publishEncrypted` の確認が 1 回で済むこと。
+- 確認付き signer：拒否したら nosskey に届かないこと、暗号文らしい内容を拒否すること、publishEncrypted でも kind 3 / 5 / 10002 などのイベントが確認なしに署名されないこと。
 - napplet の読み込み：sandbox の属性、srcdoc の先頭に CSP が入ること、identity をバイト列から計算すること。
 - relay pool の受け渡し。
 
@@ -85,4 +88,5 @@ npm run test -w nip5d-shell
 - 受信した暗号化イベントを shell 側で復号して napplet に渡すこと。NAP-RELAY では shell の MUST ですが、kehto 0.36 には未実装です。
 - kehto の許可 UI（`createBrowserApprovalUi` / `ShellAdapter.permissions`）。この PoC は legacy 経路を使うため、`FW-RELAY-NETWORK-LEGACY-001` の警告が 1 回出ます。
 - 同意が二重になる問題（shell の確認と nosskey の同意）への対処。
-- `nap.nosskey.app` へのデプロイ。
+- `nap.nosskey.app` へのデプロイ。デプロイ時には、meta CSP では指定できない `frame-ancestors`（クリックジャッキング対策）などを HTTP ヘッダーで付ける必要があります。
+- 外部の napplet を読み込むときに必要な追加の防御（`assertNappletHasNoFrame`、resource hint の検査、nested-context lock）。

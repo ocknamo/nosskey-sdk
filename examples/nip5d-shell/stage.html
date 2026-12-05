@@ -10,6 +10,8 @@
     -->
     <meta http-equiv="Content-Security-Policy" content="frame-src 'none'" />
     <meta name="referrer" content="no-referrer" />
+    <!-- renderNappletHostBase() と同じ。srcdoc は host の base URL を引き継ぐため、kehto の推奨どおり置く（WebKit 対策）。 -->
+    <base href="./" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>NIP-5D stage</title>
     <link rel="stylesheet" href="/src/stage/stage.css" />

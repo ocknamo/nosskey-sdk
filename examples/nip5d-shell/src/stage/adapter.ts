@@ -144,7 +144,19 @@ export function createStageAdapter(options: StageAdapterOptions): ShellAdapter {
     crypto: {
       verifyEvent: async (event) => verifyEvent(event as Parameters<typeof verifyEvent>[0]),
     },
-    capabilities: { disabledDomains: DISABLED_DOMAINS },
+    capabilities: {
+      disabledDomains: DISABLED_DOMAINS,
+      // 拒否リストだけだと、kehto の更新で増えたドメインが黙って公開される。
+      // 許可リスト（EXPOSED_DOMAINS）との積集合に絞る。
+      resolveEnvironment: (_identity, available) => ({
+        domains: available.domains.filter((domain) =>
+          (EXPOSED_DOMAINS as readonly string[]).includes(domain)
+        ),
+        services: available.services.filter((service) =>
+          (EXPOSED_DOMAINS as readonly string[]).includes(service)
+        ),
+      }),
+    },
     services: { identity: identityService, relay: relayService },
     aclDefaultPolicy: 'permissive',
     onNappletRevoked: options.onRevoked,

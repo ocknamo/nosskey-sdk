@@ -10,7 +10,7 @@ import {
 } from '@kehto/shell';
 import { SimplePool } from 'nostr-tools/pool';
 import signerTestHtml from '../../napplets/signer-test/index.html?raw';
-import type { NappletSource } from '../contract.js';
+import type { NappletSource, ShellHostApi } from '../contract.js';
 import { createStageAdapter } from './adapter.js';
 import { computeLocalIdentity, type MountedNapplet, mountNapplet } from './napplet-loader.js';
 import type { PoolLike } from './relay-pool.js';
@@ -34,7 +34,17 @@ function setStatus(text: string, error = false): void {
   ui.status.className = error ? 'status err' : 'status';
 }
 
-const host = window.parent !== window ? window.parent.__nip5dShell : undefined;
+/** 外側 shell の API を取る。別オリジンに埋め込まれた場合は SecurityError になるので undefined にする。 */
+function findHost(): ShellHostApi | undefined {
+  if (window.parent === window) return undefined;
+  try {
+    return window.parent.__nip5dShell;
+  } catch {
+    return undefined;
+  }
+}
+
+const host = findHost();
 
 if (!host) {
   setStatus('外側 shell（index.html）の中で開いてください。', true);
@@ -46,6 +56,8 @@ if (!host) {
 
   const removeFrame = (windowId: string) => {
     sources.delete(windowId);
+    // 待ち中の確認を拒否で終わらせ、暗号化記録も捨てる。
+    host.forgetNapplet(windowId);
     if (current?.windowId === windowId) {
       current.stopObserving();
       current.frame.remove();
