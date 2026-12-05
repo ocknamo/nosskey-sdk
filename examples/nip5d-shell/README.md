@@ -1,0 +1,88 @@
+# nip5d-shell
+
+nosskey を signer にした [NIP-5D](https://github.com/nostr-protocol/nips/pull/2303)（nostr web applets、draft）shell の PoC です。目的は **nosskey（`nosskey-iframe` の `NosskeyIframeClient`）が NIP-5D shell の signer として使えるかを確かめること** で、shell 本体には [kehto](https://github.com/kehto/web)（`@kehto/shell` / `@kehto/runtime` / `@kehto/services`）を使います。
+
+> **注意:** NIP-5D・NAP・kehto はいずれも draft / alpha です。依存はバージョンを固定しています（`package.json`）。上げるときは型定義と挙動の変化を確認してください。
+
+## 構成
+
+```
+index.html（外側 shell。CSP: frame-src 'self' https://nosskey.app http://localhost:*）
+ ├─ NosskeyIframeClient ─▶ iframe: nosskey.app/#/iframe（またはローカル svelte-app）
+ ├─ window.__nip5dShell（ShellHostApi）  ← stage が同一オリジンで参照する
+ ├─ 確認ダイアログ（どの napplet が何を求めているか）／ログ／暗号文の復号ツール
+ └─ iframe: stage.html（同一オリジン。CSP: frame-src 'none'）
+      ├─ kehto の ShellBridge（window の message → bridge.handleMessage）
+      ├─ services: identity（createIdentityService）、relay（createRelayPoolService + nostr-tools SimplePool）
+      └─ napplet の iframe（sandbox="allow-scripts"、srcdoc = prepareNappletSrcdoc(...)）
+```
+
+### なぜ 2 文書に分けるのか
+
+kehto は、napplet を置く文書に `Content-Security-Policy: frame-src 'none'` を求めます（`renderNappletFramePolicyMeta()`）。napplet が最初の load より前に自分の frame を別 URL へ遷移させると、NIP-5D の「文書の差し替え」検出をすり抜けるためです。この CSP の下では URL を持つ iframe（nosskey.app）を置けません。そこで、nosskey を置く外側の文書と、napplet を置く stage 文書を分けています。
+
+- stage は外側と同一オリジンなので、`window.parent.__nip5dShell` を直接呼べます。
+- napplet は opaque origin（`allow-same-origin` なし）なので、`__nip5dShell` にも外側にも触れません。
+
+### 署名の流れ
+
+| napplet → shell（NAP） | shell が行うこと |
+|---|---|
+| `identity.getPublicKey` | ログイン時に取得済みの pubkey を返す（nosskey には問い合わせない） |
+| `relay.publish`（未署名テンプレート） | shell の確認 → nosskey の `signEvent`（nosskey の同意）→ リレーへ送信 |
+| `relay.publishEncrypted` | shell の確認 → nosskey の `nip44`/`nip04.encrypt`（同意）→ `signEvent`（同意）→ 送信 |
+| `relay.subscribe` | リレーから取得して返す（鍵は使わない） |
+
+- shell の確認ダイアログには、napplet の dTag と artifact ハッシュ（バイト列から計算した identity）を表示します。nosskey の同意ダイアログには shell のオリジンしか出ないためです。
+- `relay.publish` で暗号文らしい content が来た場合は署名しません（NIP-5D の SHOULD NOT。判定はヒューリスティック）。
+- napplet に `window.nostr`（NIP-07）は渡しません。napplet には decrypt も提供しません。
+
+## 起動
+
+```sh
+npm install
+npm run build -w nosskey-sdk && npm run build -w nosskey-iframe
+npm run dev -w nip5d-shell   # http://localhost:5175
+```
+
+1. 「接続してログイン」を押し、nosskey の同意ダイアログで接続を許可します。
+2. stage の「テスト napplet を読み込む」を押します（`napplets/signer-test/index.html`）。
+3. napplet のボタン 1〜5 で、それぞれの経路を確かめます。
+   - 1: identity.getPublicKey
+   - 2: relay.publish
+   - 3: relay.publishEncrypted（nip44 / nip04、自分宛て）
+   - 4: relay.subscribe
+   - 5: サンドボックスの確認（`window.nostr` が無いこと、`fetch` と `localStorage` が使えないこと、親に触れないこと）
+4. 送った暗号文は、外側の「確認用：暗号文の復号」で元の平文に戻ることを確かめられます。
+
+本番の nosskey.app を使うと、**ボタン 2・3 は実際のリレー（nosskey に設定したリレー）にイベントを送ります。** 試すときはテスト用のアカウントを使ってください。
+
+### ローカルの svelte-app を signer にする
+
+svelte-app は rpId に `location.host` を使うため、ポート付きのホスト（`localhost:5173`）ではパスキーを作れません。ポート 80 で起動し、URL 欄に `http://localhost/#/iframe` を入れてください。
+
+```sh
+cd examples/svelte-app && npx vite --port 80 --strictPort
+```
+
+## テスト
+
+```sh
+npm run test -w nip5d-shell
+```
+
+ユニットテストでは、以下を確かめています。
+
+- 確認付き signer：拒否したら nosskey に届かないこと、暗号文らしい内容を拒否すること、`publishEncrypted` の確認が 1 回で済むこと。
+- napplet の読み込み：sandbox の属性、srcdoc の先頭に CSP が入ること、identity をバイト列から計算すること。
+- relay pool の受け渡し。
+
+ブラウザでの通し確認（パスキー作成から各ボタンまで）は、Playwright と CDP の仮想 authenticator（`hasPrf: true`）、ローカルの svelte-app、ローカルの検証用リレーで行いました。
+
+## 今回の対象外
+
+- 公開済み napplet（naddr → マニフェスト署名の検証 → Blossom から取得）の読み込み。`@kehto/nip/5d` の `resolveNapplet` で追加できます。
+- 受信した暗号化イベントを shell 側で復号して napplet に渡すこと。NAP-RELAY では shell の MUST ですが、kehto 0.36 には未実装です。
+- kehto の許可 UI（`createBrowserApprovalUi` / `ShellAdapter.permissions`）。この PoC は legacy 経路を使うため、`FW-RELAY-NETWORK-LEGACY-001` の警告が 1 回出ます。
+- 同意が二重になる問題（shell の確認と nosskey の同意）への対処。
+- `nap.nosskey.app` へのデプロイ。

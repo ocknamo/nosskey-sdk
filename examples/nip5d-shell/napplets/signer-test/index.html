@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="napplet-id" content="nosskey-signer-test" />
+    <title>nosskey signer test napplet</title>
+    <style>
+      :root { color-scheme: light dark; font-family: system-ui, sans-serif; line-height: 1.5; }
+      body { margin: 0; padding: 12px; font-size: 14px; }
+      h1 { font-size: 1rem; margin: 0 0 8px; }
+      .row { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; align-items: center; }
+      button { padding: 6px 10px; border-radius: 6px; border: 1px solid #8884; background: #4c6ef5; color: #fff; font: inherit; cursor: pointer; }
+      select { font: inherit; }
+      pre { margin: 8px 0 0; padding: 8px; background: #0b0d10; color: #d4d8e0; border-radius: 6px; white-space: pre-wrap; word-break: break-all; font-size: 12px; max-height: 300px; overflow: auto; }
+    </style>
+  </head>
+  <body>
+    <h1>nosskey signer test napplet</h1>
+    <div class="row">
+      <button type="button" id="pubkey">1. identity.getPublicKey</button>
+      <button type="button" id="publish">2. relay.publish (kind 1)</button>
+    </div>
+    <div class="row">
+      <button type="button" id="encrypted">3. relay.publishEncrypted (kind 4, 自分宛て)</button>
+      <select id="scheme">
+        <option value="nip44" selected>nip44</option>
+        <option value="nip04">nip04</option>
+      </select>
+    </div>
+    <div class="row">
+      <button type="button" id="subscribe">4. relay.subscribe（自分の kind 1）</button>
+      <button type="button" id="sandbox">5. サンドボックス確認</button>
+    </div>
+    <pre id="out">ready</pre>
+    <script>
+      // 1 ファイル完結の napplet。window.napplet は shell が srcdoc に注入する prelude が用意する。
+      const out = document.getElementById('out');
+      const print = (label, value) => {
+        const text = typeof value === 'string' ? value : JSON.stringify(value, null, 2);
+        out.textContent = `[${new Date().toISOString().slice(11, 19)}] ${label}\n${text}\n\n${out.textContent}`;
+      };
+      const fail = (label) => (error) => print(`${label} failed`, String(error?.message ? error.message : error));
+      const now = () => Math.floor(Date.now() / 1000);
+      let myPubkey = '';
+
+      const ensurePubkey = async () => {
+        if (!myPubkey) myPubkey = await window.napplet.identity.getPublicKey();
+        if (!myPubkey) throw new Error('shell にログインしていません（pubkey が空）');
+        return myPubkey;
+      };
+
+      document.getElementById('pubkey').addEventListener('click', () => {
+        myPubkey = '';
+        ensurePubkey().then((pk) => print('identity.getPublicKey', pk), fail('identity.getPublicKey'));
+      });
+
+      document.getElementById('publish').addEventListener('click', () => {
+        const template = { kind: 1, content: `nip5d-shell PoC test note ${new Date().toISOString()}`, tags: [], created_at: now() };
+        window.napplet.relay.publish(template).then((event) => print('relay.publish', event), fail('relay.publish'));
+      });
+
+      document.getElementById('encrypted').addEventListener('click', async () => {
+        try {
+          const recipient = await ensurePubkey();
+          const scheme = document.getElementById('scheme').value;
+          const template = { kind: 4, content: `secret from napplet ${new Date().toISOString()}`, tags: [['p', recipient]], created_at: now() };
+          const event = await window.napplet.relay.publishEncrypted(template, recipient, scheme);
+          print(`relay.publishEncrypted (${scheme})`, event);
+        } catch (error) {
+          fail('relay.publishEncrypted')(error);
+        }
+      });
+
+      let sub = null;
+      document.getElementById('subscribe').addEventListener('click', async () => {
+        try {
+          const author = await ensurePubkey();
+          if (sub) sub.close();
+          sub = window.napplet.relay.subscribe(
+            [{ kinds: [1], authors: [author], limit: 3 }],
+            (result) => print('relay.subscribe event', result.event ? { id: result.event.id, content: result.event.content } : result),
+            () => print('relay.subscribe', 'EOSE')
+          );
+          print('relay.subscribe', 'subscribed');
+        } catch (error) {
+          fail('relay.subscribe')(error);
+        }
+      });
+
+      document.getElementById('sandbox').addEventListener('click', async () => {
+        const report = {
+          origin: window.origin,
+          windowNostr: typeof window.nostr,
+          nappletDomains: Object.keys(window.napplet || {}),
+        };
+        try {
+          report.parentAccess = typeof window.parent.document;
+        } catch (error) {
+          report.parentAccess = `blocked (${error.name})`;
+        }
+        try {
+          await fetch('https://example.com/', { mode: 'no-cors' });
+          report.fetch = 'allowed (unexpected)';
+        } catch (error) {
+          report.fetch = `blocked (${error.name})`;
+        }
+        try {
+          localStorage.getItem('x');
+          report.localStorage = 'available (unexpected)';
+        } catch (error) {
+          report.localStorage = `blocked (${error.name})`;
+        }
+        print('sandbox', report);
+      });
+    </script>
+  </body>
+</html>

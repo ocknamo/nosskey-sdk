@@ -1,0 +1,127 @@
+import { describe, expect, it, vi } from 'vitest';
+import { createShellHost, isRelayUrl, selectRelays } from './host.js';
+import type { BaseSigner } from './signer.js';
+
+const PUBKEY = 'a'.repeat(64);
+const source = { windowId: 'w:1', dTag: 'napplet', aggregateHash: 'b'.repeat(64) };
+
+function base(): BaseSigner {
+  return {
+    signEvent: vi.fn(async (event) => ({
+      ...event,
+      id: '1'.repeat(64),
+      pubkey: PUBKEY,
+      sig: '2'.repeat(128),
+      created_at: 1,
+    })),
+    nip44: { encrypt: vi.fn(async () => 'c') },
+    nip04: { encrypt: vi.fn(async () => 'c') },
+  };
+}
+
+describe('isRelayUrl', () => {
+  it('accepts only ws(s) URLs', () => {
+    expect(isRelayUrl('wss://relay.example')).toBe(true);
+    expect(isRelayUrl('ws://localhost:7777')).toBe(true);
+    expect(isRelayUrl('https://relay.example')).toBe(false);
+    expect(isRelayUrl('not a url')).toBe(false);
+  });
+});
+
+describe('selectRelays', () => {
+  const relays = {
+    'wss://read.example': { read: true, write: false },
+    'wss://write.example': { read: false, write: true },
+    'https://bad.example': { read: true, write: true },
+  };
+
+  it('picks relays by permission and drops non-relay URLs', () => {
+    expect(selectRelays(relays, 'read', [])).toEqual(['wss://read.example']);
+    expect(selectRelays(relays, 'write', [])).toEqual(['wss://write.example']);
+  });
+
+  it('falls back to the given list when the map has none', () => {
+    expect(selectRelays({}, 'write', ['wss://a.example', 'bogus', 'wss://a.example'])).toEqual([
+      'wss://a.example',
+    ]);
+  });
+});
+
+describe('createShellHost', () => {
+  const options = () => ({
+    confirm: vi.fn(async () => true),
+    log: vi.fn(),
+    getFallbackRelays: () => ['wss://fallback.example'],
+  });
+
+  it('offers no signer before login', () => {
+    const host = createShellHost(options());
+    expect(host.api.getUserPubkey()).toBeNull();
+    expect(host.api.getSigner(source)).toBeNull();
+    expect(host.api.getWriteRelays()).toEqual(['wss://fallback.example']);
+  });
+
+  it('notifies identity listeners on login and logout', () => {
+    const host = createShellHost(options());
+    const listener = vi.fn();
+    const stop = host.api.onIdentityChanged(listener);
+    host.login(base(), PUBKEY, { 'wss://r.example': { read: true, write: true } });
+    expect(listener).toHaveBeenLastCalledWith(PUBKEY);
+    expect(host.api.getUserPubkey()).toBe(PUBKEY);
+    expect(host.api.getWriteRelays()).toEqual(['wss://r.example']);
+    host.logout();
+    expect(listener).toHaveBeenLastCalledWith('');
+    expect(host.api.getSigner(source)).toBeNull();
+    stop();
+    host.login(base(), PUBKEY, {});
+    expect(listener).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps a failing listener from breaking login', () => {
+    const opts = options();
+    const host = createShellHost(opts);
+    host.api.onIdentityChanged(() => {
+      throw new Error('boom');
+    });
+    expect(() => host.login(base(), PUBKEY, {})).not.toThrow();
+    expect(opts.log).toHaveBeenCalledWith(expect.stringContaining('boom'));
+  });
+
+  it('routes signing through the shell confirmation with the napplet identity', async () => {
+    const opts = options();
+    const host = createShellHost(opts);
+    host.login(base(), PUBKEY, {});
+    const signer = host.api.getSigner(source);
+    await signer?.signEvent({ kind: 1, content: 'hi', tags: [], created_at: 1 });
+    expect(opts.confirm).toHaveBeenCalledWith(expect.objectContaining({ action: 'sign', source }));
+  });
+
+  it('keeps the encrypt-then-sign exemption per napplet window', async () => {
+    const opts = options();
+    const host = createShellHost(opts);
+    const b = base();
+    (b.nip44.encrypt as ReturnType<typeof vi.fn>).mockResolvedValue('plain-looking-cipher');
+    host.login(b, PUBKEY, {});
+    await host.api.getSigner(source)?.nip44.encrypt('e'.repeat(64), 'secret');
+    expect(opts.confirm).toHaveBeenCalledTimes(1);
+
+    // 別の napplet が同じ文字列を署名しようとしても免除は使えない。
+    const other = { ...source, windowId: 'w:2' };
+    await host.api.getSigner(other)?.signEvent({
+      kind: 4,
+      content: 'plain-looking-cipher',
+      tags: [],
+      created_at: 1,
+    });
+    expect(opts.confirm).toHaveBeenCalledTimes(2);
+
+    // 同じ napplet なら（新しい signer オブジェクトでも）免除が効く。
+    await host.api.getSigner(source)?.signEvent({
+      kind: 4,
+      content: 'plain-looking-cipher',
+      tags: [],
+      created_at: 1,
+    });
+    expect(opts.confirm).toHaveBeenCalledTimes(2);
+  });
+});

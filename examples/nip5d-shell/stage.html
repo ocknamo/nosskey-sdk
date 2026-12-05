@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <!--
+      napplet を置く文書。kehto（@kehto/shell）の要求どおり frame-src 'none' を付ける。
+      ブラウザは子 frame のあらゆる遷移をこの値で検査するため、napplet が検証済み
+      文書から別 URL へ遷移することを防げる。srcdoc は取得を伴わないので読み込める。
+      この値は renderNappletFramePolicyMeta() と同じで、hasNappletFramePolicy() で検査される。
+    -->
+    <meta http-equiv="Content-Security-Policy" content="frame-src 'none'" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>NIP-5D stage</title>
+    <link rel="stylesheet" href="/src/stage/stage.css" />
+  </head>
+  <body>
+    <div class="toolbar">
+      <button type="button" id="load-napplet" disabled>テスト napplet を読み込む</button>
+      <button type="button" id="unload-napplet" class="secondary" disabled>破棄</button>
+      <span id="stage-status" class="status">準備中</span>
+    </div>
+    <p class="identity">identity: <code id="napplet-identity">-</code></p>
+    <div id="napplet-container" class="napplet-container"></div>
+    <script type="module" src="/src/stage/main.ts"></script>
+  </body>
+</html>
