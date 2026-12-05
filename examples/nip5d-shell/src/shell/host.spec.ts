@@ -145,4 +145,58 @@ describe('createShellHost', () => {
     expect(opts.onForgetNapplet).toHaveBeenCalledWith('w:1');
     expect(opts.onForgetNapplet).toHaveBeenCalledWith('w:2');
   });
+
+  it('does not open the next confirmation until the previous signature has finished', async () => {
+    // 確認ダイアログが nosskey の同意 overlay の上に重ならないことの回帰テスト。
+    let finishFirstSign: () => void = () => {};
+    const b = base();
+    (b.signEvent as ReturnType<typeof vi.fn>).mockImplementationOnce(
+      (event) =>
+        new Promise((resolve) => {
+          finishFirstSign = () =>
+            resolve({ ...event, id: '1'.repeat(64), pubkey: PUBKEY, sig: '2'.repeat(128) });
+        })
+    );
+    const opts = options();
+    const host = createShellHost(opts);
+    host.login(b, PUBKEY, {});
+    const event = { kind: 1, content: 'hi', tags: [], created_at: 1 };
+    const first = host.api.getSigner(source)?.signEvent(event);
+    const second = host.api
+      .getSigner({ ...source, windowId: 'w:2' })
+      ?.signEvent({ ...event, content: 'second' });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(opts.confirm).toHaveBeenCalledTimes(1);
+    finishFirstSign();
+    await first;
+    await second;
+    expect(opts.confirm).toHaveBeenCalledTimes(2);
+  });
+
+  it('rejects a removed napplet’s queued signer requests without asking', async () => {
+    let finishFirstSign: () => void = () => {};
+    const b = base();
+    (b.signEvent as ReturnType<typeof vi.fn>).mockImplementationOnce(
+      (event) =>
+        new Promise((resolve) => {
+          finishFirstSign = () =>
+            resolve({ ...event, id: '1'.repeat(64), pubkey: PUBKEY, sig: '2'.repeat(128) });
+        })
+    );
+    const opts = options();
+    const host = createShellHost(opts);
+    host.login(b, PUBKEY, {});
+    const event = { kind: 1, content: 'hi', tags: [], created_at: 1 };
+    const first = host.api.getSigner({ ...source, windowId: 'w:2' })?.signEvent(event);
+    const queued = host.api
+      .getSigner(source)
+      ?.signEvent(event)
+      .catch((error: unknown) => error);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    host.api.forgetNapplet(source.windowId);
+    finishFirstSign();
+    await first;
+    expect(String(await queued)).toMatch(/removed/);
+    expect(opts.confirm).toHaveBeenCalledTimes(1);
+  });
 });

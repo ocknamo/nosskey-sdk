@@ -3,6 +3,7 @@
  * ShellHostApi を組み立てる。DOM には依存しない。
  */
 import type { NappletSource, Nip5dSigner, RelayMap, ShellHostApi } from '../contract.js';
+import { createSerialQueue } from './serial-queue.js';
 import {
   type BaseSigner,
   type Confirm,
@@ -10,6 +11,9 @@ import {
   createEncryptionState,
   type EncryptionState,
 } from './signer.js';
+
+/** napplet 1 つあたり、順番待ちにできる signer 操作の上限。 */
+export const MAX_QUEUED_SIGNER_OPERATIONS = 3;
 
 export interface ShellHostOptions {
   confirm: Confirm;
@@ -58,6 +62,8 @@ export function createShellHost(options: ShellHostOptions): ShellHost {
   // publishEncrypted の署名確認で平文を見せるための暗号化記録。napplet ごとに分ける。
   const pendingByWindow = new Map<string, EncryptionState>();
   const listeners = new Set<(pubkey: string) => void>();
+  // 署名と暗号化を shell 全体で 1 件ずつ実行する（確認ダイアログと nosskey の同意を重ねない）。
+  const queue = createSerialQueue(MAX_QUEUED_SIGNER_OPERATIONS);
 
   const notify = (value: string) => {
     for (const listener of listeners) {
@@ -81,7 +87,7 @@ export function createShellHost(options: ShellHostOptions): ShellHost {
         pending = createEncryptionState();
         pendingByWindow.set(source.windowId, pending);
       }
-      return createConfirmedSigner({
+      const signer = createConfirmedSigner({
         base,
         source,
         confirm: options.confirm,
@@ -89,9 +95,23 @@ export function createShellHost(options: ShellHostOptions): ShellHost {
         relays,
         encryptionState: pending,
       });
+      const key = source.windowId;
+      return {
+        ...signer,
+        signEvent: (template) => queue.run(key, () => signer.signEvent(template)),
+        nip44: {
+          ...signer.nip44,
+          encrypt: (peer, plaintext) => queue.run(key, () => signer.nip44.encrypt(peer, plaintext)),
+        },
+        nip04: {
+          ...signer.nip04,
+          encrypt: (peer, plaintext) => queue.run(key, () => signer.nip04.encrypt(peer, plaintext)),
+        },
+      };
     },
     forgetNapplet(windowId) {
       pendingByWindow.delete(windowId);
+      queue.cancel(windowId);
       options.onForgetNapplet?.(windowId);
     },
     log: options.log,
@@ -117,6 +137,7 @@ export function createShellHost(options: ShellHostOptions): ShellHost {
       // ログアウト後に確認ダイアログが残らないよう、待ち中の確認も取り消す。
       for (const windowId of pendingByWindow.keys()) options.onForgetNapplet?.(windowId);
       pendingByWindow.clear();
+      queue.cancelAll();
       notify('');
     },
   };

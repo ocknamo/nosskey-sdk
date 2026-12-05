@@ -2,7 +2,6 @@
 :root {
   color-scheme: light dark;
   font-family: system-ui, sans-serif;
-  font-size: 14px;
   line-height: 1.5;
 }
 
@@ -44,6 +43,7 @@ textarea {
   width: 100%;
   padding: 6px 8px;
   font: inherit;
+  resize: vertical;
 }
 
 .row {
@@ -56,7 +56,24 @@ textarea {
 
 button {
   padding: 6px 12px;
+  border: 1px solid #3b5bdb;
+  border-radius: 6px;
+  background: #3b5bdb;
+  color: #fff;
   font: inherit;
+  cursor: pointer;
+}
+
+/* 拒否・切断などの副ボタン。主ボタン（許可など）と見た目で区別する */
+button.secondary {
+  border-color: #8888;
+  background: transparent;
+  color: inherit;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 pre {
@@ -66,7 +83,7 @@ pre {
   overflow: auto;
   white-space: pre-wrap;
   word-break: break-word;
-  font-size: 0.8rem;
+  font-size: 0.85rem;
   background: #8882;
 }
 
@@ -104,7 +121,13 @@ code {
 
 .confirm-dialog {
   width: min(480px, calc(100% - 32px));
+  border: 1px solid #8886;
   border-radius: 8px;
+}
+
+.confirm-dialog h2 {
+  margin: 4px 0 8px;
+  font-size: 1.05rem;
 }
 
 .confirm-dialog::backdrop {
@@ -113,8 +136,9 @@ code {
 
 .confirm-dialog__eyebrow {
   margin: 0;
-  font-size: 0.75rem;
+  font-size: 0.8rem;
   font-weight: 700;
+  color: light-dark(#b4440a, #ff8a4c);
 }
 
 .confirm-dialog__actions {
