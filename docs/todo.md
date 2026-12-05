@@ -62,7 +62,30 @@ iframe 機能拡充の Phase 番号は `docs/iframe-expansion-plan.md` の体系
 - [x] **`hexToBytes` の非 hex スキップ・長さ非強制の厳格化検討（低）** — 寛容な `utils.hexToBytes`（不正文字を黙って読み飛ばし長さ非検証・公開 API・ユーザー貼付 nsec / bech32 変換 / salt 定数デコード等で利用）はそのまま維持しつつ、厳格版 `hexToBytesStrict(hex, expectedBytes?)` を新設（非 hex 文字・奇数長・`expectedBytes` 不一致で throw、エラーメッセージに入力値は含めない）。`#getSecretKey`（`packages/nosskey-sdk/src/nosskey.ts`）で localStorage に平文保存され改ざんされ得る `credentialId`（可変長のため長さ非強制）/ `salt`（`normalizeSalt` 後）/ wrap 復号後の `nsec`（32 バイト強制）のパースを厳格版へ置換。正規データ（`bytesToHex` 由来の偶数長純 hex）は退行しない。barrel から `hexToBytesStrict` を公開。`secp-utils.ts` は独自正規表現ガードで既に厳格なため統一は別タスク余地として残置。`utils.spec.ts` に単体テスト、`nosskey.spec.ts` に改ざん `credentialId`/`salt` の回帰テストを追加。
 - [x] **SDK 直接利用者向けの wrap 鍵喪失ガード（バックアップ機構 ＋ ドキュメント警告）** — 大スコープで対応。SDK 本体にマルチアカウント登録簿を導入（`packages/nosskey-sdk/src/key-registry.ts` 新規・`pubkey + credentialId` 複合キー、salt 定数を `salt.ts` へ集約）。`setCurrentKeyInfo` を upsert 化、`clearStoredKeyInfo` を完全ワイプ（current＋登録簿＋メモリ＋派生キャッシュ）化し、logout 用に `clearCurrentKeyInfo`（current のみ消去・登録簿保持）を新設、`listKeyInfos`/`removeKeyInfo`/`backupKeyInfo`（`wrapped` 含むディープコピーを返す）を追加。`NostrKeyStorageOptions` に `registryEnabled`（既定 true）/`registryStorageKey`（既定 `nosskey_accounts`）を追加し、登録簿キー不在時のみ単一スロットから lazy 移行（空配列は蘇生しない）。storage 差し替え時に登録簿キャッシュも破棄。svelte-app の `store/accounts.ts` を SDK 委譲の薄い層へ縮小し、`logout` を `clearCurrentKeyInfo` へ、全データ削除 UI を `clearStoredKeyInfo` 経由へ移行。ja/en interface 文書に新メソッド節と wrap 非対称性の警告を追記。〔以下は実装前メモ〕「logout で wrap 鍵が消える」問題の対策（`nosskey_accounts` 登録簿を別キーで保持し再ログイン可能にする）は **svelte-app 層のみ**に実装されており（PR #94: `examples/svelte-app/src/store/accounts.ts`）、**SDK 本体は未対策**。SDK のストレージは単一スロット（`#saveKeyInfoToStorage` が常に同一キーへ `setItem`、マルチアカウント非対応）のため、SDK を直接使う開発者には wrap 鍵が**永久喪失する経路が 2 つ**残る: (1) ドキュメント通りに「logout = `clearStoredKeyInfo()`」と実装すると `wrapped.payload`（唯一の暗号文）を物理削除してしまう、(2) `setCurrentKeyInfo()` が単一スロットを**上書き**するため 2 つ目のアカウントを import / 切替した瞬間に前の wrap 鍵の暗号文が消える。直接モードはパスキーから再導出できるため無害だが、wrap モードは復元不能。**対応（中）**: SDK に「current 鍵の `wrapped.payload` を含む `NostrKeyInfo` をバックアップ/エクスポートするヘルパー」を追加し、あわせて `importNostrKey` / `clearStoredKeyInfo` / `setCurrentKeyInfo` の docs（`docs/{ja,en}/nosskey-sdk-interface`）に「wrap モードでは `wrapped.payload` がインポート鍵の唯一のコピーであり、ストレージ削除・current 上書きで復元不能になる（直接モードとの非対称性）/ 元 nsec のバックアップ保持を推奨」と明示警告を追記する。`importNostrKey` のセキュリティメモは現状 seckey ゼロ化と hex メモリ残存にしか触れていない。**将来（大）**: SDK 側にマルチアカウント登録簿を入れて example の責務を吸い上げる案も検討余地（別途）。
 
+### NIP-5D / NAP（napplet shell）
+PoC（`examples/nip5d-shell`、PR #193）で、nosskey が NIP-5D shell の signer として使えることを確認した。以下はその先の実装方針。上から順に着手する想定。
+
+**方針**:
+- shell の基盤には kehto（`@kehto/shell` / `runtime` / `services`）を使う。nosskey は shell 側の NIP-07 形 signer（`AuthHooks.getSigner`）として差し込む。
+- napplet に `window.nostr` は渡さない。署名の前には、必ず shell がイベント全体を確認する。
+- NIP-5D（nostr-protocol/nips#2303）、NAP（napplet/naps）、kehto はいずれも draft / alpha。依存のバージョンは固定し、上げるときは型と E2E で挙動の変化を確かめる。
+
+- [ ] **仕様の追従** — NIP-5D の PR と NAP-RELAY（napplet/naps#2、未マージ）のマージ状況を追い、変更があれば PoC に反映する。番号付き NAP は廃止の方向（napplet/naps#36 のクローズ時の説明）なので、ドメイン名やトピック名の変化に注意する。
+- [ ] **受信した暗号化イベントの shell 側での復号** — NAP-RELAY では shell の MUST（napplet には平文だけを渡す）だが、kehto 0.36 には未実装。kehto に入るのを待つか、relay サービスのアダプタで復号する。nosskey の復号は毎回同意が出る（M-1）ため、購読で多数の暗号化イベントが届いたときの同意の出し方を先に設計すること。
+- [ ] **kehto の許可 UI への移行** — 今は permissions を使わない legacy 経路で、`FW-RELAY-NETWORK-LEGACY-001` の警告が出ている。`ShellAdapter.permissions` と `createBrowserApprovalUi` に移り、独自の確認ダイアログ（`src/shell/confirm-dialog.ts`）を置き換えるか併用するかを決める。
+- [ ] **二重同意（shell の確認と nosskey の同意）の整理** — nosskey の同意画面には shell のオリジンしか出ない。案は 2 つ。(a) nosskey-iframe のプロトコルを拡張し、要求元 napplet の情報（dTag や artifact ハッシュ）を同意画面に出す。(b) shell 側の確認を主とし、nosskey 側の同意を減らす。nosskey の信頼済みオリジンは他のページと共有されうる（GitHub Pages に同居させた PoC で判明）ため、(b) を採るなら専用オリジンが前提になる。
+- [ ] **公開済み napplet の読み込み** — naddr / nevent からマニフェスト（kind 35129 など）を取り、署名と Blossom のハッシュを検証して読み込む（`@kehto/nip/5d` の `resolveNapplet`）。外部の napplet を読み込むなら、`assertNappletHasNoFrame`、resource hint の検査、nested-context lock などの追加防御も入れる。
+- [ ] **対応する NAP の拡張** — 今は shell / identity（getPublicKey と getRelays）/ relay だけ。優先順の目安は次のとおり。
+  1. identity の残り（getProfile、getFollows など）
+  2. NAP-OUTBOX
+  3. NAP-UPLOAD（Blossom の認可イベントへの署名）
+  4. NAP-DM（NIP-17 の gift wrap。signer に nip44 と複数回の署名が必要で、同意の出し方に工夫が要る）
+  5. NAP-THEME（nosskey のテーマとの連携）
+- [ ] **専用オリジン（`nap.nosskey.app`）への移行** — 今は GitHub Pages の parent-sample と同居していて、同一オリジンの前提を満たしていない。移行するときは、shell が `nosskey.app/#/iframe` を埋め込む構成（同一サイトなのでストレージ分離の影響が小さい）にする。あわせて `frame-ancestors` などを HTTP ヘッダーで付け、`window.__nip5dShell` の受け渡し方も見直す。
+- [ ] **テストの拡充** — kehto の runtime を通す結合テストを足す。仮想 PRF authenticator を使った E2E（パスキー作成から各 NAP 経路まで）を CI に載せる。
+
 ### サンプルアプリ（svelte-app）の中優先項目
+- [ ] **ポート付きの localhost でパスキーを作れない** — rpId に `location.host` を使っているため（`src/services/nosskey-manager.service.ts`）、`localhost:5173` のようなポート付きのホストでは WebAuthn が SecurityError になる。NIP-5D PoC の E2E では、ポート 80 で起動して回避した。rpId には `location.hostname` を使うべきか検討する（既存の nosskey.app / pages.dev の分岐との整合も確認する）。
 - [x] **テーマを 2 種類から 4 種類に増やす** — `ThemeMode` を `'purple-dark' | 'purple-light' | 'neutral-dark' | 'neutral-light' | 'auto'`（計 5 択）へ拡張。既存の紫系を「ダークパープル / ライトパープル」、新規にグレー無彩色の「ニュートラルダーク / ニュートラルライト」を追加。`auto` は従来どおり OS の `prefers-color-scheme` でパープル系へ解決。`App.svelte` の巨大 if/else を撤去し、パレットをデータ構造化した新規モジュール `src/theme/palettes.ts`（`THEME_PALETTES` / `resolveTheme` / `normalizeThemeMode`、`palettes.spec.ts` 付き）へ集約。旧値 `'light'`/`'dark'` は `normalizeThemeMode` がパープル系へ移行（localStorage / iframe `?theme=` 受信の双方）。`theme-settings.svelte` の `<select>`・i18n ラベル（ja/en）・iframe `NosskeyIframeClient.theme` 型 union・iframe-integration / iframe-host ドキュメントを更新。アクティブ nav アイコンの紫ハードコード filter も `--icon-filter-primary` 変数化してテーマ追従。
 - [ ] **テストの充実** — Vitest の追加導入は完了済み (`vitest.config.ts` 等)。今後は store / service レイヤと画面遷移のカバレッジ拡充。
 - [ ] **複数アカウント対応（UI 側責務）** — 複数パスキーを切り替えて使える UI と内部状態管理。SDK/iframe 側の `switchKey` API は本リストの Phase 4-A が所有。本項目は API 完成後にそれを呼び出すサンプルアプリ側の画面実装。
