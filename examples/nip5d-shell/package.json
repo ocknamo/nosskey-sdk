@@ -1,0 +1,29 @@
+{
+  "name": "nip5d-shell",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "lint": "cd ../.. && biome check ./examples/nip5d-shell/src",
+    "format": "cd ../.. && biome check --write ./examples/nip5d-shell/src",
+    "format:check": "cd ../.. && biome check ./examples/nip5d-shell/src"
+  },
+  "dependencies": {
+    "@kehto/runtime": "0.31.1",
+    "@kehto/services": "0.36.0",
+    "@kehto/shell": "0.36.0",
+    "@napplet/core": "0.45.0",
+    "@napplet/nap": "0.45.0",
+    "nosskey-iframe": "*",
+    "nostr-tools": "^2.23.3"
+  },
+  "devDependencies": {
+    "typescript": "~5.8.3",
+    "vite": "^8.3.1"
+  }
+}
