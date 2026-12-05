@@ -41,6 +41,18 @@ kehto は、napplet を置く文書に `Content-Security-Policy: frame-src 'none
 - `relay.publish` で暗号文らしい content が来た場合は署名しません（NIP-5D の SHOULD NOT。判定はヒューリスティック）。
 - napplet に `window.nostr`（NIP-07）は渡しません。napplet には decrypt も提供しません。
 
+## 公開版
+
+`main` にマージされると、parent-sample と同じ GitHub Pages のサブパスに公開されます（`.github/workflows/deploy.yml`）。
+
+<https://ocknamo.github.io/nosskey-sdk/nip5d-shell/>
+
+公開版には PoC としての割り切りがあります。
+
+- **同一オリジンの前提は満たしていません。** オリジンは `ocknamo.github.io` で、parent-sample や同じアカウントの他の GitHub Pages と共有です。
+- **nosskey の同意が省略されることがあります。** nosskey の同意画面に出るオリジンは `ocknamo.github.io` です。parent-sample でこのオリジンを「常に許可」にしていると nosskey 側の同意は出ず、shell の確認だけが関門になります。
+- **実際のリレーに送信します。** 本番の nosskey.app を signer にすると、ボタン 2・3 はあなたのアカウントのリレーに実際にイベントを送ります。テスト用のアカウントで試してください。
+
 ## 起動
 
 ```sh
@@ -90,5 +102,5 @@ npm run build -w nip5d-shell   # tsc --noEmit を含む。ルートの build と
 - 受信した暗号化イベントを shell 側で復号して napplet に渡すこと。NAP-RELAY では shell の MUST ですが、kehto 0.36 には未実装です。
 - kehto の許可 UI（`createBrowserApprovalUi` / `ShellAdapter.permissions`）。この PoC は legacy 経路を使うため、`FW-RELAY-NETWORK-LEGACY-001` の警告が 1 回出ます。
 - 同意が二重になる問題（shell の確認と nosskey の同意）への対処。
-- `nap.nosskey.app` へのデプロイ。デプロイ時には、meta CSP では指定できない `frame-ancestors`（クリックジャッキング対策）などを HTTP ヘッダーで付ける必要があります。
+- `nap.nosskey.app` のような専用オリジンへのデプロイ（今は GitHub Pages に同居）。専用オリジンに出すときは、meta CSP では指定できない `frame-ancestors`（クリックジャッキング対策）などを HTTP ヘッダーで付ける必要があります。
 - 外部の napplet を読み込むときに必要な追加の防御（`assertNappletHasNoFrame`、resource hint の検査、nested-context lock）。

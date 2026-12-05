@@ -140,6 +140,11 @@ code {
   opacity: 0.75;
 }
 
+.hint.warn {
+  opacity: 0.95;
+  color: #e8590c;
+}
+
 .stage {
   display: block;
   width: 100%;

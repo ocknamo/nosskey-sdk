@@ -56,7 +56,12 @@
 
       <section>
         <h2>3. stage（napplet の実行場所）</h2>
-        <iframe id="stage" class="stage" src="/stage.html" title="napplet stage"></iframe>
+        <p class="hint warn">
+          本番の nosskey.app を signer にすると、napplet のボタン 2（publish）と 3（publishEncrypted）は
+          あなたのアカウントのリレーに実際にイベントを送ります。試すときはテスト用のアカウントを使ってください。
+        </p>
+        <!-- 相対パスにする（Vite は iframe の src を base に合わせて書き換えないため）。 -->
+        <iframe id="stage" class="stage" src="stage.html" title="napplet stage"></iframe>
       </section>
 
       <section>
