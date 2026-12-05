@@ -67,16 +67,33 @@ export interface ConfirmedSignerOptions {
   pubkey: string;
   /** ログイン時に取得済みのリレー設定。 */
   relays: RelayMap;
-  /**
-   * shell 自身が暗号化した暗号文 → 暗号化の内容。napplet ごとに呼び出し側で共有する。
-   * 署名確認で平文を見せることと、暗号文らしい content の拒否から除外することにだけ使う。
-   * 確認そのものは省略しない。
-   */
-  pendingEncryptions?: Map<string, PendingEncryption>;
+  /** napplet ごとの暗号化の状態。呼び出し側で napplet ごとに 1 つ作って共有する。 */
+  encryptionState?: EncryptionState;
 }
 
-/** napplet 1 つあたりに保持する暗号化記録の上限（署名されずに残ったものの掃除を兼ねる）。 */
-export const MAX_PENDING_ENCRYPTIONS = 16;
+/**
+ * napplet ごとの暗号化の状態。
+ * - pending: shell 自身が暗号化した暗号文 → 暗号化の内容。署名確認で平文を見せることと、
+ *   暗号文らしい content の拒否から除外することにだけ使う（確認そのものは省略しない）。
+ * - busy: nosskey に暗号化を依頼している最中か。
+ */
+export interface EncryptionState {
+  pending: Map<string, PendingEncryption & { at: number }>;
+  busy: boolean;
+}
+
+export function createEncryptionState(): EncryptionState {
+  return { pending: new Map(), busy: false };
+}
+
+/**
+ * 暗号化したまま署名されなかった記録を古いとみなすまでの時間（ミリ秒）。
+ * runtime が暗号化の後で中断すると署名が来ないため、いつまでも次の暗号化を塞がないようにする。
+ */
+export const PENDING_ENCRYPTION_TTL_MS = 2 * 60 * 1000;
+
+/** kind の範囲（NIP-01）。nosskey の toSignableEvent と同じ条件。 */
+const MAX_KIND = 65535;
 
 export class SignerDeniedError extends Error {
   constructor(message: string) {
@@ -106,13 +123,38 @@ export function looksLikeCiphertext(content: string): boolean {
   }
 }
 
-function normalizeTemplate(template: EventTemplate): EventTemplate {
+/**
+ * napplet が渡したテンプレートを検証して正規化する。kind・content・tags・created_at だけを取り出す。
+ * NaN や巨大な created_at などは、確認の表示や署名で例外を起こすので、ここで拒否する。
+ */
+export function normalizeTemplate(template: EventTemplate): EventTemplate {
+  const { kind, content, tags, created_at } = template as Partial<EventTemplate>;
+  if (!Number.isInteger(kind) || (kind as number) < 0 || (kind as number) > MAX_KIND) {
+    throw new SignerDeniedError('invalid event template: kind must be an integer in 0..65535');
+  }
+  if (content !== undefined && typeof content !== 'string') {
+    throw new SignerDeniedError('invalid event template: content must be a string');
+  }
+  if (
+    tags !== undefined &&
+    !(
+      Array.isArray(tags) &&
+      tags.every((tag) => Array.isArray(tag) && tag.every((v) => typeof v === 'string'))
+    )
+  ) {
+    throw new SignerDeniedError('invalid event template: tags must be string[][]');
+  }
+  if (
+    created_at !== undefined &&
+    !(Number.isSafeInteger(created_at) && created_at >= 0 && created_at < 1e11)
+  ) {
+    throw new SignerDeniedError('invalid event template: created_at must be unix seconds');
+  }
   return {
-    kind: template.kind,
-    content: String(template.content ?? ''),
-    tags: Array.isArray(template.tags) ? template.tags : [],
-    created_at:
-      typeof template.created_at === 'number' ? template.created_at : Math.floor(Date.now() / 1000),
+    kind: kind as number,
+    content: content ?? '',
+    tags: tags ?? [],
+    created_at: created_at ?? Math.floor(Date.now() / 1000),
   };
 }
 
@@ -137,20 +179,30 @@ function toSignedEvent(event: Awaited<ReturnType<BaseSigner['signEvent']>>): Sig
  */
 export function createConfirmedSigner(options: ConfirmedSignerOptions): Nip5dSigner {
   const { base, source, confirm, pubkey, relays } = options;
-  const pendingEncryptions = options.pendingEncryptions ?? new Map<string, PendingEncryption>();
+  const state = options.encryptionState ?? createEncryptionState();
+  const pendingEncryptions = state.pending;
 
   const encryptWith = (scheme: EncryptionScheme): EncryptionApi => ({
     // 暗号化の結果は napplet に返らず、runtime が続けて signEvent に渡す（publishEncrypted）。
     // そのため shell の確認は署名時にまとめて行い、ここでは暗号化の内容を記録するだけにする。
+    // ただし nosskey の同意ダイアログ（napplet が決めた平文が出る）を連打させないよう、
+    // napplet ごとに「暗号化中または署名待ち」は 1 件までにする。
     async encrypt(peerPubkey, plaintext) {
-      const ciphertext = await base[scheme].encrypt(peerPubkey, plaintext);
-      pendingEncryptions.set(ciphertext, { scheme, peerPubkey, plaintext });
-      while (pendingEncryptions.size > MAX_PENDING_ENCRYPTIONS) {
-        const oldest = pendingEncryptions.keys().next().value;
-        if (oldest === undefined) break;
-        pendingEncryptions.delete(oldest);
+      const now = Date.now();
+      for (const [ciphertext, record] of pendingEncryptions) {
+        if (now - record.at > PENDING_ENCRYPTION_TTL_MS) pendingEncryptions.delete(ciphertext);
       }
-      return ciphertext;
+      if (state.busy || pendingEncryptions.size > 0) {
+        throw new SignerDeniedError('another encrypted publish from this napplet is still pending');
+      }
+      state.busy = true;
+      try {
+        const ciphertext = await base[scheme].encrypt(peerPubkey, plaintext);
+        pendingEncryptions.set(ciphertext, { scheme, peerPubkey, plaintext, at: Date.now() });
+        return ciphertext;
+      } finally {
+        state.busy = false;
+      }
     },
     async decrypt() {
       throw new SignerDeniedError('decrypt is not offered to napplets');
@@ -166,9 +218,12 @@ export function createConfirmedSigner(options: ConfirmedSignerOptions): Nip5dSig
     },
     async signEvent(template) {
       const event = normalizeTemplate(template);
-      const encryption = pendingEncryptions.get(event.content);
+      const record = pendingEncryptions.get(event.content);
       // 記録は一度きり。同じ暗号文を別のイベントで再利用させない。
       pendingEncryptions.delete(event.content);
+      const encryption: PendingEncryption | undefined = record
+        ? { scheme: record.scheme, peerPubkey: record.peerPubkey, plaintext: record.plaintext }
+        : undefined;
       if (!encryption && looksLikeCiphertext(event.content)) {
         throw new SignerDeniedError(
           'refusing to sign content that looks like ciphertext (use relay.publishEncrypted)'

@@ -35,6 +35,8 @@ kehto は、napplet を置く文書に `Content-Security-Policy: frame-src 'none
 
 - shell の確認は**署名の直前に必ず 1 回**行い、署名されるイベント全体（kind・tags・created_at）を表示します。publishEncrypted では、runtime がテンプレートの content だけを暗号文に差し替えて署名に回すため、暗号化前の平文と宛先も同じ確認に表示します（暗号化の時点では kind などが分からないので、確認は署名時にまとめています）。created_at が現在時刻から 10 分以上ずれていると警告します。
 - 確認ダイアログには napplet の dTag と artifact ハッシュも表示します。nosskey の同意ダイアログには shell のオリジンしか出ないためです。ハッシュは shell がバイト列から計算した値で、dTag は napplet が `<meta name="napplet-id">` で自己申告した値です。
+- napplet が送るテンプレートは、kind（0〜65535 の整数）・created_at（unix 秒）・tags（`string[][]`）を検証し、外れたものは確認を出さずに拒否します。
+- publishEncrypted では nosskey の暗号化の同意（napplet が決めた平文が表示される）が shell の確認より先に出ます。これを連打されないよう、napplet ごとに「暗号化中または署名待ち」は 1 件までにしています。
 - napplet 1 つあたりの確認待ちは 3 件までで、超えた分は表示せずに拒否します。napplet を破棄すると、その napplet の確認待ちは拒否で終わります。
 - `relay.publish` で暗号文らしい content が来た場合は署名しません（NIP-5D の SHOULD NOT。判定はヒューリスティック）。
 - napplet に `window.nostr`（NIP-07）は渡しません。napplet には decrypt も提供しません。

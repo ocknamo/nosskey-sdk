@@ -7,7 +7,8 @@ import {
   type BaseSigner,
   type Confirm,
   createConfirmedSigner,
-  type PendingEncryption,
+  createEncryptionState,
+  type EncryptionState,
 } from './signer.js';
 
 export interface ShellHostOptions {
@@ -55,7 +56,7 @@ export function createShellHost(options: ShellHostOptions): ShellHost {
   let pubkey: string | null = null;
   let relays: RelayMap = {};
   // publishEncrypted の署名確認で平文を見せるための暗号化記録。napplet ごとに分ける。
-  const pendingByWindow = new Map<string, Map<string, PendingEncryption>>();
+  const pendingByWindow = new Map<string, EncryptionState>();
   const listeners = new Set<(pubkey: string) => void>();
 
   const notify = (value: string) => {
@@ -77,7 +78,7 @@ export function createShellHost(options: ShellHostOptions): ShellHost {
       if (!base || !pubkey) return null;
       let pending = pendingByWindow.get(source.windowId);
       if (!pending) {
-        pending = new Map();
+        pending = createEncryptionState();
         pendingByWindow.set(source.windowId, pending);
       }
       return createConfirmedSigner({
@@ -86,7 +87,7 @@ export function createShellHost(options: ShellHostOptions): ShellHost {
         confirm: options.confirm,
         pubkey,
         relays,
-        pendingEncryptions: pending,
+        encryptionState: pending,
       });
     },
     forgetNapplet(windowId) {
@@ -113,6 +114,8 @@ export function createShellHost(options: ShellHostOptions): ShellHost {
       base = null;
       pubkey = null;
       relays = {};
+      // ログアウト後に確認ダイアログが残らないよう、待ち中の確認も取り消す。
+      for (const windowId of pendingByWindow.keys()) options.onForgetNapplet?.(windowId);
       pendingByWindow.clear();
       notify('');
     },

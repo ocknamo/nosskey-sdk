@@ -83,7 +83,16 @@ export function createConfirmDialog(el: ConfirmDialogElements): ConfirmDialog {
     if (active) return;
     const next = queue.shift();
     if (!next) return;
-    const { title, details } = describeRequest(next.request);
+    let text: { title: string; details: string };
+    try {
+      text = describeRequest(next.request);
+    } catch {
+      // 表示できない要求は拒否し、後ろの要求を止めない。
+      next.resolve(false);
+      showNext();
+      return;
+    }
+    const { title, details } = text;
     el.title.textContent = title;
     el.napplet.textContent = describeSource(next.request);
     el.details.textContent = details;

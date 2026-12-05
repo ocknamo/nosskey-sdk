@@ -134,4 +134,15 @@ describe('createShellHost', () => {
     await host.api.getSigner(source)?.signEvent(event);
     expect(opts.confirm).toHaveBeenLastCalledWith({ action: 'sign', source, event });
   });
+
+  it('cancels pending confirmations of every napplet on logout', () => {
+    const opts = { ...options(), onForgetNapplet: vi.fn() };
+    const host = createShellHost(opts);
+    host.login(base(), PUBKEY, {});
+    host.api.getSigner(source);
+    host.api.getSigner({ ...source, windowId: 'w:2' });
+    host.logout();
+    expect(opts.onForgetNapplet).toHaveBeenCalledWith('w:1');
+    expect(opts.onForgetNapplet).toHaveBeenCalledWith('w:2');
+  });
 });

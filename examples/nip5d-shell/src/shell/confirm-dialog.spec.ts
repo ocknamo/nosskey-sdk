@@ -144,4 +144,20 @@ describe('createConfirmDialog', () => {
     el.allow.click();
     await expect(other).resolves.toBe(true);
   });
+
+  it('denies a request it cannot display and keeps the queue moving', async () => {
+    const { confirm } = createConfirmDialog(el);
+    const first = confirm(signRequest);
+    const broken = confirm({
+      ...signRequest,
+      event: { ...signRequest.event, created_at: Number.NaN },
+    });
+    const third = confirm({ ...signRequest, source: { ...source, windowId: 'w:2' } });
+    el.allow.click();
+    await expect(first).resolves.toBe(true);
+    await expect(broken).resolves.toBe(false);
+    expect(el.dialog.hasAttribute('open')).toBe(true);
+    el.allow.click();
+    await expect(third).resolves.toBe(true);
+  });
 });

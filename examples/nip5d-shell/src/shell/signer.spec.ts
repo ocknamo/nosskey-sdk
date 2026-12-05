@@ -4,8 +4,9 @@ import {
   type BaseSigner,
   type ConfirmRequest,
   createConfirmedSigner,
+  createEncryptionState,
   looksLikeCiphertext,
-  MAX_PENDING_ENCRYPTIONS,
+  PENDING_ENCRYPTION_TTL_MS,
   SignerDeniedError,
 } from './signer.js';
 
@@ -146,22 +147,77 @@ describe('createConfirmedSigner', () => {
     }
   );
 
-  it('keeps only a bounded number of unsigned encryption records', async () => {
-    let n = 0;
+  it('allows only one encryption in flight or awaiting signature per napplet', async () => {
+    let release: (value: string) => void = () => {};
     const base = createBase();
-    (base.nip44.encrypt as ReturnType<typeof vi.fn>).mockImplementation(async () => `c${n++}`);
-    const pendingEncryptions = new Map();
+    (base.nip44.encrypt as ReturnType<typeof vi.fn>).mockImplementationOnce(
+      () => new Promise<string>((resolve) => (release = resolve))
+    );
+    const encryptionState = createEncryptionState();
     const signer = createConfirmedSigner({
       base,
       source,
       confirm: async () => true,
       pubkey: PUBKEY,
       relays: {},
-      pendingEncryptions,
+      encryptionState,
     });
-    for (let i = 0; i < MAX_PENDING_ENCRYPTIONS + 5; i++) await signer.nip44.encrypt(PEER, 'm');
-    expect(pendingEncryptions.size).toBe(MAX_PENDING_ENCRYPTIONS);
-    expect(pendingEncryptions.has('c0')).toBe(false);
+    const first = signer.nip44.encrypt(PEER, 'one');
+    // 暗号化中は次の暗号化を nosskey に送らない。
+    await expect(signer.nip04.encrypt(PEER, 'two')).rejects.toThrow(/still pending/);
+    release('cipher-one');
+    await expect(first).resolves.toBe('cipher-one');
+    // 署名待ちの間も同じ。
+    await expect(signer.nip44.encrypt(PEER, 'three')).rejects.toThrow(/still pending/);
+    expect(base.nip44.encrypt).toHaveBeenCalledTimes(1);
+    expect(base.nip04.encrypt).not.toHaveBeenCalled();
+    // 署名（の試行）で記録が消えれば次へ進める。
+    await signer.signEvent({ ...template, kind: 4, content: 'cipher-one' });
+    await expect(signer.nip44.encrypt(PEER, 'four')).resolves.toBe('cipher-from-base');
+  });
+
+  it('frees the slot when encryption fails or a record goes stale', async () => {
+    vi.useFakeTimers();
+    try {
+      const base = createBase();
+      (base.nip44.encrypt as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('denied'));
+      const encryptionState = createEncryptionState();
+      const signer = createConfirmedSigner({
+        base,
+        source,
+        confirm: async () => true,
+        pubkey: PUBKEY,
+        relays: {},
+        encryptionState,
+      });
+      await expect(signer.nip44.encrypt(PEER, 'x')).rejects.toThrow('denied');
+      expect(encryptionState.busy).toBe(false);
+      await signer.nip44.encrypt(PEER, 'y');
+      await expect(signer.nip44.encrypt(PEER, 'z')).rejects.toThrow(/still pending/);
+      vi.advanceTimersByTime(PENDING_ENCRYPTION_TTL_MS + 1);
+      await expect(signer.nip44.encrypt(PEER, 'z')).resolves.toBe('cipher-from-base');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ['NaN created_at', { kind: 1, content: '', tags: [], created_at: Number.NaN }],
+    ['huge created_at', { kind: 1, content: '', tags: [], created_at: 1e13 }],
+    ['negative created_at', { kind: 1, content: '', tags: [], created_at: -1 }],
+    ['fractional kind', { kind: 1.5, content: '', tags: [], created_at: 1 }],
+    ['out-of-range kind', { kind: 70000, content: '', tags: [], created_at: 1 }],
+    ['non-string tag', { kind: 1, content: '', tags: [['p', 1]], created_at: 1 }],
+    ['non-string content', { kind: 1, content: 1, tags: [], created_at: 1 }],
+  ])('rejects an invalid template (%s) before asking', async (_label, bad) => {
+    const base = createBase();
+    const confirm = vi.fn(async () => true);
+    const signer = createConfirmedSigner({ base, source, confirm, pubkey: PUBKEY, relays: {} });
+    await expect(signer.signEvent(bad as unknown as EventTemplate)).rejects.toThrow(
+      /invalid event template/
+    );
+    expect(confirm).not.toHaveBeenCalled();
+    expect(base.signEvent).not.toHaveBeenCalled();
   });
 
   it('does not offer decrypt to napplets', async () => {
