@@ -15,14 +15,14 @@
     "format:check": "cd ../.. && biome check ./examples/svelte-app/src"
   },
   "devDependencies": {
-    "@sveltejs/vite-plugin-svelte": "^7.3.1",
-    "@tsconfig/svelte": "^5.0.8",
-    "@vitest/coverage-v8": "^5.0.5",
+    "@sveltejs/vite-plugin-svelte": "^7.3.2",
+    "@tsconfig/svelte": "^5.0.9",
+    "@vitest/coverage-v8": "^5.1.2",
     "happy-dom": "^21.0.4",
-    "svelte": "^5.57.2",
-    "svelte-check": "^4.7.7",
+    "svelte": "^5.60.0",
+    "svelte-check": "^4.7.9",
     "typescript": "~5.7.2",
-    "vite": "^8.3.1",
+    "vite": "^8.4.1",
     "vitest": "^5.0.5"
   },
   "dependencies": {
