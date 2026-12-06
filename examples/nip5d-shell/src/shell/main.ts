@@ -186,10 +186,11 @@ async function decrypt(): Promise<void> {
   if (!client) return;
   const scheme = ui.decryptScheme.value === 'nip04' ? 'nip04' : 'nip44';
   try {
-    const plaintext = await client[scheme].decrypt(
-      ui.decryptPeer.value.trim(),
-      ui.decryptCiphertext.value.trim()
-    );
+    const current = client;
+    // napplet の要求と同じキューを通し、確認ダイアログと nosskey の同意を重ねない。
+    const peer = ui.decryptPeer.value.trim();
+    const ciphertext = ui.decryptCiphertext.value.trim();
+    const plaintext = await host.runExclusive(() => current[scheme].decrypt(peer, ciphertext));
     ui.decryptOutput.textContent = plaintext;
     log(`復号できました（${scheme}）。`);
   } catch (error) {

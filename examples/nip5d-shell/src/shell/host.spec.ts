@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createShellHost, isRelayUrl, selectRelays } from './host.js';
+import { createShellHost, isRelayUrl, MAX_QUEUED_SIGNER_OPERATIONS, selectRelays } from './host.js';
 import type { BaseSigner } from './signer.js';
 
 const PUBKEY = 'a'.repeat(64);
@@ -198,5 +198,139 @@ describe('createShellHost', () => {
     await first;
     expect(String(await queued)).toMatch(/removed/);
     expect(opts.confirm).toHaveBeenCalledTimes(1);
+  });
+
+  describe('signer operation queue', () => {
+    /** 外から終わらせられる signEvent / encrypt を持つ base を作る。 */
+    function gatedBase() {
+      const gates: (() => void)[] = [];
+      const b = base();
+      const gate = <T>(value: T) =>
+        new Promise<T>((resolve) => {
+          gates.push(() => resolve(value));
+        });
+      (b.nip44.encrypt as ReturnType<typeof vi.fn>).mockImplementation(() =>
+        gate('plain-looking-cipher')
+      );
+      return { b, openNext: () => gates.shift()?.() };
+    }
+    const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const event = { kind: 1, content: 'hi', tags: [], created_at: 1 };
+
+    it('never drops the signature of an accepted encryption, even when the napplet floods publishes', async () => {
+      const { b, openNext } = gatedBase();
+      const opts = options();
+      const host = createShellHost(opts);
+      host.login(b, PUBKEY, {});
+      const signer = host.api.getSigner(source);
+      if (!signer) throw new Error('no signer');
+
+      const ciphertext = signer.nip44.encrypt('e'.repeat(64), 'secret');
+      await tick();
+      // 暗号化の最中に publish を上限まで積む。
+      const floods = Array.from({ length: MAX_QUEUED_SIGNER_OPERATIONS }, () =>
+        signer.signEvent(event).catch((error: unknown) => error)
+      );
+      openNext();
+      // runtime と同じく、暗号化のあとで同じ暗号文に署名する。
+      const signed = signer.signEvent({ ...event, kind: 4, content: await ciphertext });
+      await expect(signed).resolves.toMatchObject({ content: 'plain-looking-cipher' });
+      await Promise.all(floods);
+      // 暗号化の記録が残らず、次の暗号化も受け付けられる。
+      const next = signer.nip44.encrypt('e'.repeat(64), 'again');
+      await tick();
+      openNext();
+      await expect(next).resolves.toBe('plain-looking-cipher');
+    });
+
+    it('queues only one encryption per napplet and rejects the rest without asking nosskey', async () => {
+      const { b, openNext } = gatedBase();
+      const host = createShellHost(options());
+      host.login(b, PUBKEY, {});
+      const signer = host.api.getSigner(source);
+      const first = signer?.nip44.encrypt('e'.repeat(64), 'one');
+      await expect(signer?.nip04.encrypt('e'.repeat(64), 'two')).rejects.toThrow(/still pending/);
+      expect(b.nip04.encrypt).not.toHaveBeenCalled();
+      await tick();
+      openNext();
+      await first;
+      expect(b.nip44.encrypt).toHaveBeenCalledTimes(1);
+    });
+
+    it('rejects publishes beyond the per-napplet limit', async () => {
+      let release: () => void = () => {};
+      const b = base();
+      (b.signEvent as ReturnType<typeof vi.fn>).mockImplementationOnce(
+        (e) =>
+          new Promise((resolve) => {
+            release = () =>
+              resolve({ ...e, id: '1'.repeat(64), pubkey: PUBKEY, sig: '2'.repeat(128) });
+          })
+      );
+      const host = createShellHost(options());
+      host.login(b, PUBKEY, {});
+      const signer = host.api.getSigner(source);
+      if (!signer) throw new Error('no signer');
+      const accepted = Array.from({ length: MAX_QUEUED_SIGNER_OPERATIONS }, () =>
+        signer.signEvent(event)
+      );
+      await expect(signer.signEvent(event)).rejects.toThrow(/too many/);
+      await tick();
+      release();
+      await Promise.all(accepted);
+    });
+
+    it('rejects queued requests on logout without asking', async () => {
+      let release: () => void = () => {};
+      const b = base();
+      (b.signEvent as ReturnType<typeof vi.fn>).mockImplementationOnce(
+        (e) =>
+          new Promise((resolve) => {
+            release = () =>
+              resolve({ ...e, id: '1'.repeat(64), pubkey: PUBKEY, sig: '2'.repeat(128) });
+          })
+      );
+      const opts = options();
+      const host = createShellHost(opts);
+      host.login(b, PUBKEY, {});
+      const first = host.api.getSigner(source)?.signEvent(event);
+      const queued = host.api
+        .getSigner({ ...source, windowId: 'w:2' })
+        ?.signEvent(event)
+        .catch((error: unknown) => error);
+      await tick();
+      host.logout();
+      release();
+      await first;
+      expect(String(await queued)).toMatch(/removed/);
+      expect(opts.confirm).toHaveBeenCalledTimes(1);
+    });
+
+    it('runs shell-own operations in the same queue as napplet requests', async () => {
+      let release: () => void = () => {};
+      let signFinished = false;
+      const b = base();
+      (b.signEvent as ReturnType<typeof vi.fn>).mockImplementationOnce(
+        (e) =>
+          new Promise((resolve) => {
+            release = () => {
+              signFinished = true;
+              resolve({ ...e, id: '1'.repeat(64), pubkey: PUBKEY, sig: '2'.repeat(128) });
+            };
+          })
+      );
+      const host = createShellHost(options());
+      host.login(b, PUBKEY, {});
+      const first = host.api.getSigner(source)?.signEvent(event);
+      let ranAfterSign: boolean | undefined;
+      const own = host.runExclusive(async () => {
+        ranAfterSign = signFinished;
+      });
+      await tick();
+      expect(ranAfterSign).toBeUndefined();
+      release();
+      await Promise.all([first, own]);
+      expect(ranAfterSign).toBe(true);
+    });
   });
 });

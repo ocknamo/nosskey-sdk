@@ -37,7 +37,11 @@ kehto は、napplet を置く文書に `Content-Security-Policy: frame-src 'none
 - 確認ダイアログには napplet の dTag と artifact ハッシュも表示します。nosskey の同意ダイアログには shell のオリジンしか出ないためです。ハッシュは shell がバイト列から計算した値で、dTag は napplet が `<meta name="napplet-id">` で自己申告した値です。
 - napplet が送るテンプレートは、kind（0〜65535 の整数）・created_at（unix 秒）・tags（`string[][]`）を検証し、外れたものは確認を出さずに拒否します。
 - publishEncrypted では nosskey の暗号化の同意（napplet が決めた平文が表示される）が shell の確認より先に出ます。これを連打されないよう、napplet ごとに「暗号化中または署名待ち」は 1 件までにしています。
-- napplet 1 つあたりの確認待ちは 3 件までで、超えた分は表示せずに拒否します。napplet を破棄すると、その napplet の確認待ちは拒否で終わります。
+- 署名と暗号化は shell 全体で 1 件ずつ順番に実行します（`src/shell/serial-queue.ts`）。shell の確認ダイアログは最前面（top layer）に出るため、nosskey の同意画面と同時に開くと、同意画面が下に隠れて操作できなくなるからです。外側の復号ツールも同じ順番待ちを通ります。
+  - napplet 1 つあたりの順番待ちは 3 件までで、超えた分はすぐに拒否します。ただし、受け付け済みの publishEncrypted の続き（暗号化した暗号文への署名）は、上限で捨てません。
+  - 暗号化の順番待ちは napplet ごとに 1 件までです。
+  - napplet を破棄したときやログアウトしたときは、まだ始まっていない要求を拒否で終わらせます。すでに nosskey の同意画面が出ている要求はそのまま残ります（許可しても結果は捨てられます）。
+  - nosskey-iframe の要求は 60 秒でタイムアウトしますが、nosskey の同意画面は閉じずに残ります。その間に次の要求へ進むと、確認ダイアログが同意画面の上に重なることがあります。PoC ではこの重なりは対処していません。
 - `relay.publish` で暗号文らしい content が来た場合は署名しません（NIP-5D の SHOULD NOT。判定はヒューリスティック）。
 - napplet に `window.nostr`（NIP-07）は渡しません。napplet には decrypt も提供しません。
 

@@ -99,4 +99,17 @@ describe('createSerialQueue', () => {
     expect(await b).toBeInstanceOf(SerialQueueRejectedError);
     await expect(queue.run('w:1', async () => 'after')).resolves.toBe('after');
   });
+
+  it('lets a continuation of an accepted operation through even when the key is at its limit', async () => {
+    const queue = createSerialQueue(1);
+    const gate = deferred();
+    const first = queue.run('w:1', () => gate.promise);
+    await expect(queue.run('w:1', async () => 'over')).rejects.toBeInstanceOf(
+      SerialQueueRejectedError
+    );
+    const continuation = queue.run('w:1', async () => 'continued', { bypassLimit: true });
+    gate.resolve();
+    await first;
+    await expect(continuation).resolves.toBe('continued');
+  });
 });

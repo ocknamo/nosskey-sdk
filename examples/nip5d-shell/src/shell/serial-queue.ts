@@ -9,9 +9,20 @@
  * - napplet（key）ごとの待ち件数に上限を設け、超えた要求はすぐに拒否する。
  * - cancel(key) すると、その napplet のまだ始まっていない要求は拒否で終わる。
  */
+export interface RunOptions {
+  /**
+   * 待ち件数の上限を適用しない。すでに受け付けた操作の続き（publishEncrypted の
+   * 暗号化に続く署名など）に使い、途中で捨てられないようにする。
+   */
+  bypassLimit?: boolean;
+}
+
 export interface SerialQueue {
-  run<T>(key: string, task: () => Promise<T>): Promise<T>;
+  /** task を順番待ちに入れ、自分の番が来たら実行する。 */
+  run<T>(key: string, task: () => Promise<T>, options?: RunOptions): Promise<T>;
+  /** key のまだ始まっていない要求を拒否で終わらせる（走っている要求には効かない）。 */
   cancel(key: string): void;
+  /** すべての key のまだ始まっていない要求を拒否で終わらせる。 */
   cancelAll(): void;
 }
 
@@ -22,6 +33,7 @@ export class SerialQueueRejectedError extends Error {
   }
 }
 
+/** key ごとの待ち件数を maxWaitingPerKey までに抑えた直列キューを作る。 */
 export function createSerialQueue(maxWaitingPerKey: number): SerialQueue {
   let tail: Promise<unknown> = Promise.resolve();
   const waiting = new Map<string, number>();
@@ -31,9 +43,9 @@ export function createSerialQueue(maxWaitingPerKey: number): SerialQueue {
   const generationOf = (key: string) => generations.get(key) ?? 0;
 
   return {
-    run(key, task) {
+    run(key, task, options = {}) {
       const count = waiting.get(key) ?? 0;
-      if (count >= maxWaitingPerKey) {
+      if (!options.bypassLimit && count >= maxWaitingPerKey) {
         return Promise.reject(
           new SerialQueueRejectedError('too many pending signer requests from this napplet')
         );
@@ -59,6 +71,7 @@ export function createSerialQueue(maxWaitingPerKey: number): SerialQueue {
     },
     cancelAll() {
       globalGeneration += 1;
+      generations.clear();
     },
   };
 }

@@ -3,14 +3,18 @@
  * ShellHostApi を組み立てる。DOM には依存しない。
  */
 import type { NappletSource, Nip5dSigner, RelayMap, ShellHostApi } from '../contract.js';
-import { createSerialQueue } from './serial-queue.js';
+import { createSerialQueue, SerialQueueRejectedError } from './serial-queue.js';
 import {
   type BaseSigner,
   type Confirm,
   createConfirmedSigner,
   createEncryptionState,
   type EncryptionState,
+  SignerDeniedError,
 } from './signer.js';
+
+/** shell 自身の操作（復号ツールなど）に使うキューの key。napplet の windowId とは重ならない。 */
+const SHELL_QUEUE_KEY = '\u0000shell';
 
 /** napplet 1 つあたり、順番待ちにできる signer 操作の上限。 */
 export const MAX_QUEUED_SIGNER_OPERATIONS = 3;
@@ -26,6 +30,11 @@ export interface ShellHostOptions {
 
 export interface ShellHost {
   api: ShellHostApi;
+  /**
+   * shell 自身の nosskey 操作（復号ツールなど）を、napplet の要求と同じキューで実行する。
+   * nosskey の同意 overlay と確認ダイアログを重ねないため。
+   */
+  runExclusive<T>(task: () => Promise<T>): Promise<T>;
   /** ログイン完了時に呼ぶ。 */
   login(base: BaseSigner, pubkey: string, relays: RelayMap): void;
   /** 切断時に呼ぶ。 */
@@ -64,6 +73,8 @@ export function createShellHost(options: ShellHostOptions): ShellHost {
   const listeners = new Set<(pubkey: string) => void>();
   // 署名と暗号化を shell 全体で 1 件ずつ実行する（確認ダイアログと nosskey の同意を重ねない）。
   const queue = createSerialQueue(MAX_QUEUED_SIGNER_OPERATIONS);
+  // 暗号化を順番待ちに入れている napplet（windowId）。
+  const encryptQueuedWindows = new Set<string>();
 
   const notify = (value: string) => {
     for (const listener of listeners) {
@@ -96,16 +107,38 @@ export function createShellHost(options: ShellHostOptions): ShellHost {
         encryptionState: pending,
       });
       const key = source.windowId;
+      const state = pending;
+      const encryptQueued = encryptQueuedWindows;
+      // 暗号化は napplet ごとに 1 件しか順番待ちに入れない（nosskey の同意を連打させない）。
+      const queueEncrypt = (run: () => Promise<string>): Promise<string> => {
+        if (encryptQueued.has(key)) {
+          return Promise.reject(
+            new SignerDeniedError('another encrypted publish from this napplet is still pending')
+          );
+        }
+        encryptQueued.add(key);
+        return queue.run(key, run).finally(() => encryptQueued.delete(key));
+      };
       return {
         ...signer,
-        signEvent: (template) => queue.run(key, () => signer.signEvent(template)),
+        signEvent: (template) => {
+          // 自分が暗号化した暗号文の署名は、受け付け済みの publishEncrypted の続きなので
+          // 待ち件数の上限で捨てない。キューで拒否されたら暗号化記録も消す。
+          const ownCiphertext = state.pending.has(template.content);
+          return queue
+            .run(key, () => signer.signEvent(template), { bypassLimit: ownCiphertext })
+            .catch((error: unknown) => {
+              if (error instanceof SerialQueueRejectedError) state.pending.delete(template.content);
+              throw error;
+            });
+        },
         nip44: {
           ...signer.nip44,
-          encrypt: (peer, plaintext) => queue.run(key, () => signer.nip44.encrypt(peer, plaintext)),
+          encrypt: (peer, plaintext) => queueEncrypt(() => signer.nip44.encrypt(peer, plaintext)),
         },
         nip04: {
           ...signer.nip04,
-          encrypt: (peer, plaintext) => queue.run(key, () => signer.nip04.encrypt(peer, plaintext)),
+          encrypt: (peer, plaintext) => queueEncrypt(() => signer.nip04.encrypt(peer, plaintext)),
         },
       };
     },
@@ -123,6 +156,7 @@ export function createShellHost(options: ShellHostOptions): ShellHost {
 
   return {
     api,
+    runExclusive: (task) => queue.run(SHELL_QUEUE_KEY, task, { bypassLimit: true }),
     login(nextBase, nextPubkey, nextRelays) {
       base = nextBase;
       pubkey = nextPubkey;
