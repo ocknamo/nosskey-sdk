@@ -73,7 +73,7 @@ PoC（`examples/nip5d-shell`、PR #193）で、nosskey が NIP-5D shell の sign
 - [ ] **仕様の追従** — NIP-5D の PR と NAP-RELAY（napplet/naps#2、未マージ）のマージ状況を追い、変更があれば PoC に反映する。番号付き NAP は廃止の方向（napplet/naps#36 のクローズ時の説明）なので、ドメイン名やトピック名の変化に注意する。
 - [ ] **受信した暗号化イベントの shell 側での復号** — NAP-RELAY では shell の MUST（napplet には平文だけを渡す）だが、kehto 0.36 には未実装。kehto に入るのを待つか、relay サービスのアダプタで復号する。nosskey の復号は毎回同意が出る（M-1）ため、購読で多数の暗号化イベントが届いたときの同意の出し方を先に設計すること。
 - [ ] **kehto の許可 UI への移行** — 今は permissions を使わない legacy 経路で、`FW-RELAY-NETWORK-LEGACY-001` の警告が出ている。`ShellAdapter.permissions` と `createBrowserApprovalUi` に移り、独自の確認ダイアログ（`src/shell/confirm-dialog.ts`）を置き換えるか併用するかを決める。
-- [ ] **二重同意（shell の確認と nosskey の同意）の整理** — nosskey の同意画面には shell のオリジンしか出ない。案は 2 つ。(a) nosskey-iframe のプロトコルを拡張し、要求元 napplet の情報（dTag や artifact ハッシュ）を同意画面に出す。(b) shell 側の確認を主とし、nosskey 側の同意を減らす。nosskey の信頼済みオリジンは他のページと共有されうる（GitHub Pages に同居させた PoC で判明）ため、(b) を採るなら専用オリジンが前提になる。
+- [ ] **二重同意（shell の確認と nosskey の同意）の整理** — nosskey の同意画面には shell のオリジンしか出ない。案は 2 つ。(a) nosskey-iframe のプロトコルを拡張し、要求元 napplet の情報（dTag や artifact ハッシュ）を同意画面に出す。(b) shell 側の確認を主とし、nosskey 側の同意を減らす。nosskey の信頼済みオリジンは他のページと共有されうる（GitHub Pages に同居させた PoC で判明）ため、(b) を採るなら専用オリジンが前提になる（専用オリジンへの移行で満たす）。
 - [ ] **公開済み napplet の読み込み** — naddr / nevent からマニフェスト（kind 35129 など）を取り、署名と Blossom のハッシュを検証して読み込む（`@kehto/nip/5d` の `resolveNapplet`）。外部の napplet を読み込むなら、`assertNappletHasNoFrame`、resource hint の検査、nested-context lock などの追加防御も入れる。
 - [ ] **対応する NAP の拡張** — 今は shell / identity（getPublicKey と getRelays）/ relay だけ。優先順の目安は次のとおり。
   1. identity の残り（getProfile、getFollows など）
@@ -81,7 +81,8 @@ PoC（`examples/nip5d-shell`、PR #193）で、nosskey が NIP-5D shell の sign
   3. NAP-UPLOAD（Blossom の認可イベントへの署名）
   4. NAP-DM（NIP-17 の gift wrap。signer に nip44 と複数回の署名が必要で、同意の出し方に工夫が要る）
   5. NAP-THEME（nosskey のテーマとの連携）
-- [ ] **専用オリジン（`nap.nosskey.app`）への移行** — 今は GitHub Pages の parent-sample と同居していて、同一オリジンの前提を満たしていない。移行するときは、shell が `nosskey.app/#/iframe` を埋め込む構成（同一サイトなのでストレージ分離の影響が小さい）にする。あわせて `frame-ancestors` などを HTTP ヘッダーで付け、`window.__nip5dShell` の受け渡し方も見直す。
+- [ ] **専用オリジン（`nap.nosskey.app`）への移行** — リポジトリ側は対応済み。build の base を `/` にし、Cloudflare Pages 用の `public/_headers`（shell は `frame-ancestors 'none'`、stage は `'self'`）と `public/404.html` を追加した。GitHub Pages からは外し、旧 URL には移転の案内だけを残した。**残り**：Cloudflare Pages のプロジェクト作成とカスタムドメインの設定（手順は `examples/nip5d-shell/README.md` の「デプロイ」）。公開後に、本番のヘッダーと nosskey.app の iframe でのログイン（同一サイトなのでストレージ分離の影響がないこと）を実機で確かめる。`window.__nip5dShell` の受け渡しは変えていない。同一オリジンの文書どうしは互いに触れられるので、MessageChannel にしても境界は変わらないため（下の「stage の別オリジン化」を参照）。
+- [ ] **stage の別オリジン化（任意）** — stage（kehto と napplet の受け口）を shell と別のオリジンに置き、`window.__nip5dShell` を MessageChannel などの RPC に置き換える。stage に問題があっても shell の DOM や signer に直接触れられなくなる。外部の napplet を読み込む段階で要否を判断する。
 - [ ] **テストの拡充** — kehto の runtime を通す結合テストを足す。仮想 PRF authenticator を使った E2E（パスキー作成から各 NAP 経路まで）を CI に載せる。
 
 ### サンプルアプリ（svelte-app）の中優先項目

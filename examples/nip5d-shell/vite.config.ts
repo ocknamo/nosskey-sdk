@@ -4,10 +4,10 @@ import { defineConfig } from 'vite';
 
 const root = fileURLToPath(new URL('.', import.meta.url));
 
-// GitHub Pages では parent-sample（/nosskey-sdk/）の下の /nosskey-sdk/nip5d-shell/ に置く
-// （.github/workflows/deploy.yml）。dev では / のまま。
-export default defineConfig(({ command }) => ({
-  base: command === 'build' ? '/nosskey-sdk/nip5d-shell/' : '/',
+// 本番は専用オリジン（https://nap.nosskey.app/、Cloudflare Pages）のルートに置く。
+// レスポンスヘッダーは public/_headers（dist の直下にコピーされる）。
+export default defineConfig({
+  base: '/',
   build: {
     rollupOptions: {
       // 外側 shell（nosskey iframe を置く）と stage（napplet を置く）の 2 文書構成。
@@ -26,4 +26,4 @@ export default defineConfig(({ command }) => ({
     port: 5175,
     strictPort: true,
   },
-}));
+});

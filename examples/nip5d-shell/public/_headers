@@ -1,0 +1,34 @@
+# Cloudflare Pages（nap.nosskey.app）用のレスポンスヘッダー。dev（vite）では使われない。
+#
+# - 外側 shell（/）と stage（/stage）で CSP が違う。Cloudflare は一致したルールの
+#   同名ヘッダーを結合するため、CSP と X-Frame-Options は /* に書かない
+#   （2 本の CSP が同時に効き、stage の frame-ancestors 'self' が潰れる）。
+# - Pages は /index.html を / へ、/stage.html を /stage へリダイレクトするので、両方の形を書く。
+# - 値は src/deploy-headers.spec.ts で検査している（index.html の meta CSP との一致など）。
+
+/*
+  X-Content-Type-Options: nosniff
+
+# 外側 shell。nosskey の署名 iframe を置く。どこにも埋め込ませない（クリックジャッキング対策）。
+# frame-src は index.html の meta CSP と同じ値にする。
+/
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src 'self' https://nosskey.app http://localhost:*; frame-ancestors 'none'; base-uri 'self'; form-action 'none'; object-src 'none'
+  X-Frame-Options: DENY
+
+/index.html
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src 'self' https://nosskey.app http://localhost:*; frame-ancestors 'none'; base-uri 'self'; form-action 'none'; object-src 'none'
+  X-Frame-Options: DENY
+
+# stage。napplet を置く。外側 shell（同一オリジン）からだけ埋め込める。
+# napplet の srcdoc はこの文書の CSP を継承するため、script-src / style-src / default-src は
+# ここでは絞らない（napplet の inline script が動かなくなる）。napplet 自身の制限は
+# kehto が srcdoc の先頭に入れる CSP が担う。frame-src 'none' は stage.html の meta にもある。
+/stage
+  Content-Security-Policy: frame-src 'none'; frame-ancestors 'self'; base-uri 'self'; form-action 'none'; object-src 'none'
+  X-Frame-Options: SAMEORIGIN
+  Referrer-Policy: no-referrer
+
+/stage.html
+  Content-Security-Policy: frame-src 'none'; frame-ancestors 'self'; base-uri 'self'; form-action 'none'; object-src 'none'
+  X-Frame-Options: SAMEORIGIN
+  Referrer-Policy: no-referrer
