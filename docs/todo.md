@@ -72,7 +72,7 @@ PoC（`examples/nip5d-shell`、PR #193）で、nosskey が NIP-5D shell の sign
 
 - [ ] **仕様の追従** — NIP-5D の PR と NAP-RELAY（napplet/naps#2、未マージ）のマージ状況を追い、変更があれば PoC に反映する。番号付き NAP は廃止の方向（napplet/naps#36 のクローズ時の説明）なので、ドメイン名やトピック名の変化に注意する。
 - [ ] **受信した暗号化イベントの shell 側での復号** — NAP-RELAY では shell の MUST（napplet には平文だけを渡す）だが、kehto 0.36 には未実装。kehto に入るのを待つか、relay サービスのアダプタで復号する。nosskey の復号は毎回同意が出る（M-1）ため、購読で多数の暗号化イベントが届いたときの同意の出し方を先に設計すること。
-- [ ] **kehto の許可 UI への移行** — 今は permissions を使わない legacy 経路で、`FW-RELAY-NETWORK-LEGACY-001` の警告が出ている。`ShellAdapter.permissions` と `createBrowserApprovalUi` に移り、独自の確認ダイアログ（`src/shell/confirm-dialog.ts`）を置き換えるか併用するかを決める。
+- [ ] **kehto の許可 UI への移行** — 今は permissions を使わない legacy 経路で、`FW-RELAY-NETWORK-LEGACY-001` の警告が出ている。`ShellAdapter.permissions` と `createBrowserApprovalUi` に移り、独自の確認ダイアログ（`src/shell/confirm-dialog.ts`）を置き換えるか併用するかを決める。移行時の注意：permissions を入れると、kehto は暗号化と署名の間で中断（`signal.aborted`）することがある。その場合 signEvent が呼ばれず、shell 側の暗号化記録が TTL（2 分）残って次の暗号化を拒否する。中断時に記録を消す仕組みが必要。
 - [ ] **二重同意（shell の確認と nosskey の同意）の整理** — nosskey の同意画面には shell のオリジンしか出ない。案は 2 つ。(a) nosskey-iframe のプロトコルを拡張し、要求元 napplet の情報（dTag や artifact ハッシュ）を同意画面に出す。(b) shell 側の確認を主とし、nosskey 側の同意を減らす。nosskey の信頼済みオリジンは他のページと共有されうる（GitHub Pages に同居させた PoC で判明）ため、(b) を採るなら専用オリジンが前提になる。
 - [ ] **公開済み napplet の読み込み** — naddr / nevent からマニフェスト（kind 35129 など）を取り、署名と Blossom のハッシュを検証して読み込む（`@kehto/nip/5d` の `resolveNapplet`）。外部の napplet を読み込むなら、`assertNappletHasNoFrame`、resource hint の検査、nested-context lock などの追加防御も入れる。
 - [ ] **対応する NAP の拡張** — 今は shell / identity（getPublicKey と getRelays）/ relay だけ。優先順の目安は次のとおり。

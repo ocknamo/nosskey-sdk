@@ -235,6 +235,12 @@ describe('createShellHost', () => {
       // runtime と同じく、暗号化のあとで同じ暗号文に署名する。
       const signed = signer.signEvent({ ...event, kind: 4, content: await ciphertext });
       await expect(signed).resolves.toMatchObject({ content: 'plain-looking-cipher' });
+      // 上限を外れた署名でも、確認には暗号化前の平文が渡る。
+      expect(opts.confirm).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          encryption: expect.objectContaining({ plaintext: 'secret' }),
+        })
+      );
       await Promise.all(floods);
       // 暗号化の記録が残らず、次の暗号化も受け付けられる。
       const next = signer.nip44.encrypt('e'.repeat(64), 'again');
@@ -331,6 +337,38 @@ describe('createShellHost', () => {
       release();
       await Promise.all([first, own]);
       expect(ranAfterSign).toBe(true);
+    });
+
+    it('lets the napplet encrypt again after its queued ciphertext signature is dropped on logout', async () => {
+      let release: () => void = () => {};
+      const b = base();
+      (b.nip44.encrypt as ReturnType<typeof vi.fn>).mockResolvedValue('plain-looking-cipher');
+      const host = createShellHost(options());
+      host.login(b, PUBKEY, {});
+      const signer = host.api.getSigner(source);
+      if (!signer) throw new Error('no signer');
+      const ciphertext = await signer.nip44.encrypt('e'.repeat(64), 'secret');
+      // 別の napplet の署名で順番待ちを塞ぎ、その後ろに暗号文の署名を積む。
+      (b.signEvent as ReturnType<typeof vi.fn>).mockImplementationOnce(
+        (e) =>
+          new Promise((resolve) => {
+            release = () =>
+              resolve({ ...e, id: '1'.repeat(64), pubkey: PUBKEY, sig: '2'.repeat(128) });
+          })
+      );
+      const blocking = host.api.getSigner({ ...source, windowId: 'w:2' })?.signEvent(event);
+      const dropped = signer
+        .signEvent({ ...event, kind: 4, content: ciphertext })
+        .catch((error: unknown) => error);
+      await tick();
+      host.logout();
+      release();
+      await blocking;
+      expect(String(await dropped)).toMatch(/removed/);
+      host.login(b, PUBKEY, {});
+      await expect(
+        host.api.getSigner(source)?.nip44.encrypt('e'.repeat(64), 'again')
+      ).resolves.toBe('plain-looking-cipher');
     });
   });
 });
