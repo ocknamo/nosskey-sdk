@@ -54,6 +54,7 @@ kehto は、napplet を置く文書に `Content-Security-Policy: frame-src 'none
 - **このオリジンには shell（`/`）と stage（`/stage`）だけを置きます。** 同一オリジンの文書は、互いの DOM やグローバル（`window.__nip5dShell` を含む）に触れられます。postMessage や MessageChannel に変えても、この境界は変わりません。境界はオリジンそのものです。
 - **nosskey の「信頼」はこのオリジン専用です。** nosskey の同意画面には `https://nap.nosskey.app` が出ます。ここで「常に許可」を選ぶと、以後は nosskey の同意が出ず、shell の確認だけが署名前の関門になります。他のページには影響しません。
   - Cloudflare Pages のプレビュー（`<hash>.<project>.pages.dev`）は、それぞれ別のオリジンです。本番の信頼は引き継がれません。
+  - 本番のデプロイは `<project>.pages.dev` からも配信されます。pages.dev は nosskey.app と別サイトなので、そこで開くと nosskey の iframe のストレージが分離され、ログイン状態や鍵が見えません。使うのは `nap.nosskey.app` だけにしてください（必要なら Cloudflare の Bulk Redirects で pages.dev から本番ドメインへ転送します）。
   - nosskey の設定で、操作ごとに「常に許可」にしている場合は、オリジンに関係なく同意が省略されます。
   - 復号（decrypt）だけは、常に nosskey の同意が出ます。
 - **埋め込みを禁止しています。** shell は `frame-ancestors 'none'`、stage は `frame-ancestors 'self'`（shell からだけ）です（`public/_headers`）。
@@ -67,7 +68,7 @@ kehto は、napplet を置く文書に `Content-Security-Policy: frame-src 'none
 | `/stage` | `frame-src 'none'`、`frame-ancestors 'self'` | kehto の要求（`frame-src 'none'`）。shell からだけ埋め込める |
 
 - stage では `script-src` などを絞りません。napplet の srcdoc は stage の CSP を継承するため、絞ると napplet の inline script が動かなくなります。napplet 自身の制限は、kehto が srcdoc の先頭に入れる CSP（`default-src 'none'` など）が担います。
-- Cloudflare は一致したルールの同名ヘッダーを結合します。そのため CSP は `/*` に書かず、パスごとに書いています。Pages は `/index.html` を `/` へ、`/stage.html` を `/stage` へリダイレクトするので、両方の形を書いています。
+- Cloudflare は一致したルールの同名ヘッダーを結合します。そのため CSP は `/*` に書かず、パスごとに書いています。Pages は `/index.html` を `/` へ、`/stage.html` を `/stage` へリダイレクトし、HTML 本体は pretty URL 側で返します。`.html` 形のルールは念のために同じ値を書いています。
 - `public/404.html` を置いています。無いと、Pages は存在しないパスにも `index.html` を返します。そのパスには CSP が付かず、shell を埋め込めてしまいます。
 - これらは `src/deploy-headers.spec.ts` で検査しています。
 - 署名 iframe の候補にある `http://localhost/#/iframe` はローカル開発用です。
@@ -83,13 +84,23 @@ nosskey.app（svelte-app）とは別の Pages プロジェクトにします。G
 | Root directory | （空。リポジトリのルート） |
 | Build command | `npm install -g npm@12.2.3 && npm ci && npm run build -w nosskey-sdk && npm run build -w nosskey-iframe && npm run build -w nip5d-shell` |
 | Build output directory | `examples/nip5d-shell/dist` |
-| 環境変数 | `NODE_VERSION=22`、`SKIP_DEPENDENCY_INSTALL=1` |
+| 環境変数（Production と Preview の両方） | `NODE_VERSION=22`、`SKIP_DEPENDENCY_INSTALL=1` |
 | カスタムドメイン | `nap.nosskey.app` |
 
-- `SKIP_DEPENDENCY_INSTALL=1` は、Pages が build の前に既定の npm で行う依存のインストールを止めるためです。依存は Build command の中で npm 12 の `npm ci` だけで入れます。こうすると、`.npmrc` の `strict-allow-scripts` と `package.json` の `allowScripts` が効きます。
-- Build command の手順は CI（`.github/workflows/ci.yml`）と同じです。
+- `SKIP_DEPENDENCY_INSTALL=1` は、Pages が build の前に既定の npm で行う依存のインストールを止めるためです。依存は Build command の中で npm 12 の `npm ci` だけで入れます。こうすると、`.npmrc` の `strict-allow-scripts` と `package.json` の `allowScripts` が効きます。Cloudflare の環境変数は Production と Preview で別々なので、両方に設定してください（Preview に無いと、プレビューのビルドでは既定の npm が install script をそのまま実行します）。
+- npm のバージョンと install の手順は CI（`.github/workflows/ci.yml`）と同じです。build するのは nip5d-shell と、それが使う nosskey-sdk・nosskey-iframe だけです。
 - Web Analytics の自動挿入は有効にしないでください。挿入される beacon は、shell の CSP（`script-src 'self'`）で止まります。
-- 必要なら Build watch paths で `examples/nip5d-shell/*`、`packages/*`、`package.json`、`package-lock.json` に絞れます。
+- 必要なら Build watch paths で `examples/nip5d-shell/*`、`packages/*`、`package.json`、`package-lock.json`、`.npmrc` に絞れます。
+
+公開後は、次のパスのステータスとヘッダーを `curl -sI` で確かめてください。
+
+| パス | 期待 |
+|---|---|
+| `/` | 200。shell の CSP（`frame-ancestors 'none'`）と `X-Frame-Options: DENY` |
+| `/index.html`、`/index` | 308 で `/` へ（HTML 本体を返さない） |
+| `/stage` | 200。stage の CSP（`frame-ancestors 'self'`）と `X-Frame-Options: SAMEORIGIN` |
+| `/stage.html`、`/stage/` | 308 で `/stage` へ（HTML 本体を返さない） |
+| 存在しないパス（`/nope` など） | 404 で `404.html` |
 
 ## 起動
 

@@ -50,6 +50,7 @@ function metaCsp(html: string): string | undefined {
   return meta?.[1];
 }
 
+/** 指定パスのルールを取る（無ければテストを失敗させる）。 */
 function rule(rules: Rules, path: string): Map<string, string> {
   const found = rules.get(path);
   if (!found) throw new Error(`missing rule: ${path}`);
@@ -104,10 +105,12 @@ describe('public/_headers', () => {
       expect(parseCsp(metaCsp(read('stage.html'))).get('frame-src')).toEqual(["'none'"]);
     });
 
-    it('does not restrict scripts or styles, which napplet srcdoc documents inherit', () => {
-      for (const directive of ['default-src', 'script-src', 'script-src-elem', 'style-src']) {
-        expect(csp.has(directive), directive).toBe(false);
-      }
+    // napplet の srcdoc は stage の CSP を継承する。script-src や connect-src などを足すと、
+    // napplet（と stage 自身の relay 接続）が壊れるので、ディレクティブは許可リストで固定する。
+    it('sets only directives that napplet srcdoc documents can safely inherit', () => {
+      expect([...csp.keys()].sort()).toEqual(
+        ['base-uri', 'form-action', 'frame-ancestors', 'frame-src', 'object-src'].sort()
+      );
     });
   });
 });

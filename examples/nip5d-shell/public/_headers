@@ -3,7 +3,8 @@
 # - 外側 shell（/）と stage（/stage）で CSP が違う。Cloudflare は一致したルールの
 #   同名ヘッダーを結合するため、CSP と X-Frame-Options は /* に書かない
 #   （2 本の CSP が同時に効き、stage の frame-ancestors 'self' が潰れる）。
-# - Pages は /index.html を / へ、/stage.html を /stage へリダイレクトするので、両方の形を書く。
+# - Pages は /index.html を / へ、/stage.html を /stage へリダイレクト（308）し、HTML 本体は
+#   pretty URL 側で返す。.html 形のルールは念のための多層防御として同じ値を書いておく。
 # - 値は src/deploy-headers.spec.ts で検査している（index.html の meta CSP との一致など）。
 
 /*

@@ -81,7 +81,7 @@ PoC（`examples/nip5d-shell`、PR #193）で、nosskey が NIP-5D shell の sign
   3. NAP-UPLOAD（Blossom の認可イベントへの署名）
   4. NAP-DM（NIP-17 の gift wrap。signer に nip44 と複数回の署名が必要で、同意の出し方に工夫が要る）
   5. NAP-THEME（nosskey のテーマとの連携）
-- [ ] **専用オリジン（`nap.nosskey.app`）への移行** — リポジトリ側は対応済み。build の base を `/` にし、Cloudflare Pages 用の `public/_headers`（shell は `frame-ancestors 'none'`、stage は `'self'`）と `public/404.html` を追加した。GitHub Pages からは外し、旧 URL には移転の案内だけを残した。**残り**：Cloudflare Pages のプロジェクト作成とカスタムドメインの設定（手順は `examples/nip5d-shell/README.md` の「デプロイ」）。公開後に、本番のヘッダーと nosskey.app の iframe でのログイン（同一サイトなのでストレージ分離の影響がないこと）を実機で確かめる。`window.__nip5dShell` の受け渡しは変えていない。同一オリジンの文書どうしは互いに触れられるので、MessageChannel にしても境界は変わらないため（下の「stage の別オリジン化」を参照）。
+- [ ] **専用オリジン（`nap.nosskey.app`）への移行** — リポジトリ側は対応済み。build の base を `/` にし、Cloudflare Pages 用の `public/_headers`（shell は `frame-ancestors 'none'`、stage は `'self'`）と `public/404.html` を追加した。GitHub Pages からは外し、旧 URL には移転の案内だけを残した。**残り**：Cloudflare Pages のプロジェクト作成とカスタムドメインの設定（手順は `examples/nip5d-shell/README.md` の「デプロイ」）。公開後に、本番のヘッダー（README「デプロイ」の表のパスごとに `curl -sI` で、ステータス・CSP・`X-Frame-Options`。別名パスが CSP の無い HTML 本体を返さないこと）と、nosskey.app の iframe でのログイン（同一サイトなのでストレージ分離の影響がないこと）を実機で確かめる。`window.__nip5dShell` の受け渡しは変えていない。同一オリジンの文書どうしは互いに触れられるので、MessageChannel にしても境界は変わらないため（下の「stage の別オリジン化」を参照）。
 - [ ] **stage の別オリジン化（任意）** — stage（kehto と napplet の受け口）を shell と別のオリジンに置き、`window.__nip5dShell` を MessageChannel などの RPC に置き換える。stage に問題があっても shell の DOM や signer に直接触れられなくなる。外部の napplet を読み込む段階で要否を判断する。
 - [ ] **テストの拡充** — kehto の runtime を通す結合テストを足す。仮想 PRF authenticator を使った E2E（パスキー作成から各 NAP 経路まで）を CI に載せる。
 
