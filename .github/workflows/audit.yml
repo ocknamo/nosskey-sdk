@@ -24,6 +24,8 @@ jobs:
         with:
           node-version: '22'
           check-latest: true
+      - name: Use npm 12
+        run: npm install -g npm@12.2.3
 
       # SDK の本番依存は深刻度を問わず失敗させる
       - name: Audit production dependencies

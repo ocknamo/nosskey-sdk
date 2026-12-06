@@ -30,7 +30,7 @@ jobs:
           check-latest: true
           cache: 'npm'
       - name: Use npm 12
-        run: npm install -g npm@12.2.2
+        run: npm install -g npm@12.2.3
 
       - name: Install dependencies
         run: npm ci

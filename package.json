@@ -36,12 +36,9 @@
     "typescript": "~5.8.3",
     "vitest": "^5.0.5"
   },
-  "overrides": {
-    "esbuild": "^0.28.1",
-    "ws": "^8.21.0"
-  },
   "volta": {
-    "node": "22.23.4"
+    "node": "22.23.4",
+    "npm": "12.2.3"
   },
   "directories": {
     "doc": "docs",
