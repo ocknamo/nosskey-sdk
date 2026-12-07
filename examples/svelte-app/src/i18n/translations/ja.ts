@@ -241,6 +241,8 @@ export const ja: TranslationData = {
     opensInNewTab: '新しいタブ',
     descriptions: {
       combine: '複数の Nostr サービスを組み合わせて作られた、シンプルな Nostr クライアントです。',
+      ehagaki:
+        '画像や動画を端末上で自動的に圧縮してから投稿できる、投稿専用の Nostr クライアントです。',
       nosquerade:
         'タイムラインから投稿者の情報を伏せて、「誰が」ではなく「何を」言っているかを楽しむ Nostr クライアントです。',
       xIsDown:
