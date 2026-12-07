@@ -2,7 +2,8 @@
  * 外側 shell（index.html）と stage（stage.html）の間の契約。
  *
  * 2 文書は同一オリジンなので、stage は `window.parent.__nip5dShell` を直接
- * 参照する（postMessage は使わない）。nosskey の iframe と秘密鍵の操作は
+ * 参照する（postMessage は使わない）。同一オリジンの文書は互いの DOM やグローバルに
+ * 触れるため、境界はオリジンそのもの。このオリジンに他のページを置かないこと。nosskey の iframe と秘密鍵の操作は
  * 外側だけが持ち、stage は「どの napplet の要求か」を添えて signer を借りる。
  */
 

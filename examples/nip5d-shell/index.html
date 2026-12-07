@@ -7,6 +7,7 @@
       埋め込めるようにする。napplet はこの文書には置かない（stage.html 側で
       frame-src 'none' の下に置く）。Vite の dev を壊さないよう frame-src だけを指定する。
       http://localhost:* はローカルの svelte-app（iframe ホスト）用。
+      本番は public/_headers の CSP も重なって効く（frame-src は同じ値にしてある）。
     -->
     <meta
       http-equiv="Content-Security-Policy"

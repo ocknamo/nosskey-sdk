@@ -75,7 +75,8 @@ const host = createShellHost({
 });
 
 // stage（同一オリジン）から参照される。napplet（opaque origin）からは参照できない。
-// 同一オリジンの文書なら誰でも呼べるため、このオリジンに他のページを置かない前提（README 参照）。
+// 同一オリジンの文書なら誰でも呼べるため、このオリジン（本番は nap.nosskey.app）に
+// shell と stage 以外のページを置かない前提（README の「オリジンの前提」参照）。
 window.__nip5dShell = Object.freeze(host.api);
 
 let client: NosskeyIframeClient | null = null;
@@ -123,7 +124,7 @@ function recordEncrypted(base: NosskeyIframeClient): BaseSigner {
   };
 }
 
-/** index.html の CSP（frame-src）で許可している埋め込み先だけを受け付ける。 */
+/** CSP の frame-src（index.html の meta と public/_headers）で許可している埋め込み先だけを受け付ける。 */
 function isAllowedIframeUrl(value: string): boolean {
   try {
     const url = new URL(value);
