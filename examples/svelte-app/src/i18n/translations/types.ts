@@ -240,6 +240,7 @@ export interface TranslationData {
     opensInNewTab: string;
     descriptions: {
       combine: string;
+      ehagaki: string;
       nosquerade: string;
       xIsDown: string;
       yakitofu: string;

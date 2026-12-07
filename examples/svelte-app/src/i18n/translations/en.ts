@@ -241,6 +241,8 @@ export const en: TranslationData = {
     opensInNewTab: 'opens in a new tab',
     descriptions: {
       combine: 'A simple Nostr client built by combining several Nostr services.',
+      ehagaki:
+        'A post-only Nostr client that automatically compresses images and videos on your device before posting.',
       nosquerade:
         'A Nostr client that hides who posted from the timeline, so you enjoy what is said rather than who said it.',
       xIsDown:
