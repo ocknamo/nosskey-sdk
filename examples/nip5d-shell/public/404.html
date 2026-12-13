@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <!--
+      Cloudflare Pages は 404.html が無いと、存在しないパスにも index.html（外側 shell）を返す。
+      そのパスには _headers の CSP（frame-ancestors 'none'）が付かず、shell を埋め込めてしまうため、
+      静的な 404 ページを置いてこれを止める。
+    -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Not found</title>
+  </head>
+  <body>
+    <p>ページが見つかりません。<a href="/">NIP-5D shell PoC へ</a></p>
+  </body>
+</html>

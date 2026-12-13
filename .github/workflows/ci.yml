@@ -39,8 +39,8 @@ jobs:
       - name: Build (tsup)
         run: npm run build
 
-      # examples/nip5d-shell は GitHub Pages で parent-sample と同じジョブから公開する。
-      # 型や build が壊れたまま main に入るとデプロイごと止まるため、PR の段階で検出する。
+      # examples/nip5d-shell は Cloudflare Pages（nap.nosskey.app）が main から build して公開する。
+      # ルートの build には入っていないため、型や build の破損を PR の段階でここで検出する。
       - name: Build nip5d-shell (tsc + vite)
         run: npm run build -w nip5d-shell
 
