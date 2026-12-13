@@ -3,6 +3,7 @@
 import CombineIcon from '../../assets/apps/combine.png';
 import EhagakiIcon from '../../assets/apps/ehagaki.png';
 import NosqueradeIcon from '../../assets/apps/nosquerade.png';
+import NostrAdventTreeIcon from '../../assets/apps/nostr-advent-tree.png';
 import XIsDownIcon from '../../assets/apps/x-is-down.svg';
 import YakitofuIcon from '../../assets/apps/yakitofu.png';
 import type { TranslationData } from '../../i18n/translations/types.js';
@@ -63,5 +64,13 @@ export const NOSSKEY_APPS: readonly NosskeyApp[] = [
     repositoryUrl: 'https://github.com/Lokuyow/ehagaki',
     icon: EhagakiIcon,
     descriptionKey: 'ehagaki',
+  },
+  {
+    id: 'nostr-advent-tree',
+    name: 'Nostr Advent Tree 2026',
+    url: 'https://petansayu.github.io/nostr-advent-tree/2026/',
+    repositoryUrl: 'https://github.com/petansayu/nostr-advent-tree',
+    icon: NostrAdventTreeIcon,
+    descriptionKey: 'nostrAdventTree',
   },
 ];
