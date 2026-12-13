@@ -242,6 +242,7 @@ export interface TranslationData {
       combine: string;
       ehagaki: string;
       nosquerade: string;
+      nostrAdventTree: string;
       xIsDown: string;
       yakitofu: string;
     };
