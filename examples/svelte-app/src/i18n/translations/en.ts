@@ -246,7 +246,7 @@ export const en: TranslationData = {
       nosquerade:
         'A Nostr client that hides who posted from the timeline, so you enjoy what is said rather than who said it.',
       nostrAdventTree:
-        'A Nostr event where everyone spins a gacha once a day to win ornaments and decorates one shared Christmas tree together (Dec 1–25).',
+        'A Nostr community project where everyone tries a daily lucky draw to win ornaments and decorates one shared Christmas tree together (Dec 1–25).',
       xIsDown:
         'An emergency bulletin board for sharing #xisdown posts in real time when X (formerly Twitter) is down.',
       yakitofu: 'An app for creating Nostr badges (NIP-58) and awarding them to other users.',
