@@ -51,6 +51,8 @@ export const simpleEn: DeepPartial<TranslationData> = {
       enabled: 'Remember authentication for a while',
       disabled: 'Authenticate every time',
       timeoutLabel: 'Remember for (seconds)',
+      timeoutOutOfRange:
+        'Enter a whole number of seconds between {min} and {max}. The setting was not changed.',
       clearTitle: 'Forget Remembered Authentication',
       clearDescription:
         'Forget the remembered authentication. You will need to re-authenticate on the next operation.',

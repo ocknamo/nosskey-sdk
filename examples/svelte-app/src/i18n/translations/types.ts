@@ -116,6 +116,7 @@ export interface TranslationData {
       disabled: string;
       saved: string;
       timeoutLabel: string;
+      timeoutOutOfRange: string;
       clearTitle: string;
       clearDescription: string;
       clearButton: string;

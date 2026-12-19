@@ -4,9 +4,10 @@ import { clearSecretCache, getNosskeyManager } from '../../services/nosskey-mana
 import {
   cacheSecrets,
   cacheTimeout,
-  clampCacheTimeout,
+  DEFAULT_CACHE_TTL_SECONDS,
   MAX_CACHE_TTL_SECONDS,
   MIN_CACHE_TTL_SECONDS,
+  parseCacheTimeoutInput,
 } from '../../store/secret-cache-settings.js';
 import Button from '../ui/button/Button.svelte';
 import CardSection from '../ui/CardSection.svelte';
@@ -16,7 +17,7 @@ import SettingMessage from '../ui/SettingMessage.svelte';
 let cacheSettingMessage = $state('');
 let cacheMessageType = $state<'success' | 'error'>('success');
 let isCaching = $state(true);
-let timeoutSeconds = $state(300); // デフォルト5分（300秒）
+let timeoutSeconds = $state(DEFAULT_CACHE_TTL_SECONDS); // 直後の subscribe でストア値に同期される
 
 // ストアを監視して更新
 cacheSecrets.subscribe((value) => {
@@ -30,33 +31,46 @@ cacheTimeout.subscribe((value) => {
 // NosskeyManagerのシングルトンインスタンスを取得
 const keyManager = getNosskeyManager();
 
+// メッセージ表示。前のメッセージの消去タイマーが新しいメッセージを早く消さないよう、
+// 表示のたびに前のタイマーを取り消す。
+let messageTimer: ReturnType<typeof setTimeout> | undefined;
+function showMessage(type: 'success' | 'error', message: string, durationMs = 3000) {
+  clearTimeout(messageTimer);
+  cacheMessageType = type;
+  cacheSettingMessage = message;
+  messageTimer = setTimeout(() => {
+    cacheSettingMessage = '';
+  }, durationMs);
+}
+
 // キャッシュ設定を更新する関数
 function updateCacheSetting(value: boolean) {
   // storeを更新（keyManager.serviceがサブスクライブして自動的に反映）
   cacheSecrets.set(value);
-
-  cacheMessageType = 'success';
-  cacheSettingMessage = $i18n.t.settings.cacheSettings.saved;
-  setTimeout(() => {
-    cacheSettingMessage = '';
-  }, 3000);
+  showMessage('success', $i18n.t.settings.cacheSettings.saved);
 }
 
 // タイムアウト設定を更新
 function updateTimeoutSetting(event: Event) {
   const input = event.target as HTMLInputElement;
-  // 範囲外・非数値（空欄含む）はすべて clampCacheTimeout に委ねて端 / 既定値へ
-  // 丸め、入力欄にも丸めた値を反映する（NaN→既定値）。cacheTimeout ストアも
-  // set 時にクランプするため二重防御。
-  const value = clampCacheTimeout(Number.parseInt(input.value, 10));
-  timeoutSeconds = value;
+  const value = parseCacheTimeoutInput(input.value);
+  if (value === null) {
+    // 範囲外・非数値・小数は保存せず、入力欄を現在の設定値に戻して警告する。
+    // value 属性は timeoutSeconds と同値のままで再描画されないため、DOM を直接戻す。
+    input.value = String(timeoutSeconds);
+    showMessage(
+      'error',
+      $i18n.t.settings.cacheSettings.timeoutOutOfRange
+        .replace('{min}', String(MIN_CACHE_TTL_SECONDS))
+        .replace('{max}', String(MAX_CACHE_TTL_SECONDS)),
+      5000
+    );
+    return;
+  }
+  // 現在値と同じ値はストアが変化しないため保存されない（既定値利用者のまま扱われる）。
+  // 「既定値と同じ値を明示的に選んだ」ことは区別しない仕様。
   cacheTimeout.set(value); // keyManager.serviceがサブスクライブして自動的に反映
-
-  cacheMessageType = 'success';
-  cacheSettingMessage = $i18n.t.settings.cacheSettings.saved;
-  setTimeout(() => {
-    cacheSettingMessage = '';
-  }, 3000);
+  showMessage('success', $i18n.t.settings.cacheSettings.saved);
 }
 
 // キャッシュをクリアする関数
@@ -64,17 +78,10 @@ function clearCache() {
   const success = clearSecretCache();
 
   if (success) {
-    cacheMessageType = 'success';
-    cacheSettingMessage = $i18n.t.settings.cacheSettings.clearSuccess;
+    showMessage('success', $i18n.t.settings.cacheSettings.clearSuccess);
   } else {
-    cacheMessageType = 'error';
-    cacheSettingMessage = $i18n.t.settings.cacheSettings.clearError;
+    showMessage('error', $i18n.t.settings.cacheSettings.clearError);
   }
-
-  // 3秒後にメッセージをクリア
-  setTimeout(() => {
-    cacheSettingMessage = '';
-  }, 3000);
 }
 </script>
 

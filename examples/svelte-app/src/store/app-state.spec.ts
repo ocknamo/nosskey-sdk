@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { get } from 'svelte/store';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getNosskeyManager, resetNosskeyManager } from '../services/nosskey-manager.service.js';
 import { listAccounts } from './accounts.js';
 import {
@@ -10,6 +10,7 @@ import {
   isLoggedIn,
   isScreenName,
   loginWith,
+  migrateSettingsStorage,
   publicKey,
   reloadSettings,
   restoreLoginState,
@@ -18,6 +19,7 @@ import {
 import {
   cacheSecrets,
   cacheTimeout,
+  DEFAULT_CACHE_TTL_SECONDS,
   MAX_CACHE_TTL_SECONDS,
   MIN_CACHE_TTL_SECONDS,
 } from './secret-cache-settings.js';
@@ -57,7 +59,7 @@ beforeEach(() => {
   trustedOrigins.set([]);
   consentPolicy.set({ connect: 'ask', signEvent: 'ask', nip44: 'ask', nip04: 'ask' });
   cacheSecrets.set(true);
-  cacheTimeout.set(300);
+  cacheTimeout.set(DEFAULT_CACHE_TTL_SECONDS);
 });
 
 describe('isScreenName', () => {
@@ -112,13 +114,22 @@ describe('reloadSettings', () => {
     });
     expect(get(trustedOrigins)).toEqual([]);
     expect(get(cacheSecrets)).toBe(true);
-    expect(get(cacheTimeout)).toBe(300);
+    expect(get(cacheTimeout)).toBe(DEFAULT_CACHE_TTL_SECONDS);
   });
 
   it('falls back to the default cache timeout when the stored value is corrupt', () => {
     grantFirstPartyStorage({ nosskey_cache_timeout: 'not-a-number' });
     reloadSettings();
-    expect(get(cacheTimeout)).toBe(300);
+    expect(get(cacheTimeout)).toBe(DEFAULT_CACHE_TTL_SECONDS);
+  });
+
+  it('migrates the granted first-party storage before reloading (embedded iframe)', () => {
+    // スタンドアロンを新版で開いていないユーザーの first-party に旧既定値が残っている。
+    const firstParty = grantFirstPartyStorage({ nosskey_cache_timeout: '300' });
+    migrateSettingsStorage();
+    reloadSettings();
+    expect(get(cacheTimeout)).toBe(DEFAULT_CACHE_TTL_SECONDS);
+    expect(firstParty.getItem('nosskey_cache_timeout')).toBeNull();
   });
 
   it('clamps a tampered oversized cache timeout to the maximum', () => {
@@ -132,6 +143,203 @@ describe('reloadSettings', () => {
     grantFirstPartyStorage({ nosskey_cache_timeout: '-100' });
     reloadSettings();
     expect(get(cacheTimeout)).toBe(MIN_CACHE_TTL_SECONDS);
+  });
+});
+
+describe('settings migrations and persistence at module initialization', () => {
+  /**
+   * cookie ミラーの中身。CookieStorage を Map ベースの実装に差し替え、
+   * localStorage + cookie ミラー（MultiStorage）経路を決定的に検証する。
+   */
+  const cookieJar = new Map<string, string>();
+
+  /** localStorage / cookie を seed してから app-state を新規に読み込み直す。 */
+  async function freshImport(
+    seed: Record<string, string> = {},
+    cookieSeed: Record<string, string> = {}
+  ) {
+    localStorage.clear();
+    for (const [k, v] of Object.entries(seed)) localStorage.setItem(k, v);
+    cookieJar.clear();
+    for (const [k, v] of Object.entries(cookieSeed)) cookieJar.set(k, v);
+    vi.resetModules();
+    vi.doMock('../services/cookie-storage.js', () => ({
+      CookieStorage: class implements Storage {
+        get length() {
+          return cookieJar.size;
+        }
+        clear() {
+          cookieJar.clear();
+        }
+        getItem(key: string) {
+          return cookieJar.get(key) ?? null;
+        }
+        key() {
+          return null;
+        }
+        removeItem(key: string) {
+          cookieJar.delete(key);
+        }
+        setItem(key: string, value: string) {
+          cookieJar.set(key, String(value));
+        }
+      },
+    }));
+    const app = await import('./app-state.js');
+    const settings = await import('./secret-cache-settings.js');
+    const migrations = await import('./settings-migrations.js');
+    const service = await import('../services/nosskey-manager.service.js');
+    return { app, settings, migrations, service };
+  }
+
+  afterEach(() => {
+    vi.doUnmock('./settings-migrations.js');
+    vi.doUnmock('../services/cookie-storage.js');
+    localStorage.clear();
+    cookieJar.clear();
+    vi.resetModules();
+  });
+
+  it('removes legacy values from the cookie mirror too so they cannot come back', async () => {
+    // 旧版で localStorage と cookie ミラーの両方に '300' がある状態。localStorage
+    // だけ消すと、MultiStorage が cookie から拾って localStorage へ書き戻してしまう。
+    const { settings, migrations, service } = await freshImport(
+      { nosskey_cache_timeout: '300' },
+      { nosskey_cache_timeout: '300' }
+    );
+    const latest = String(migrations.SETTINGS_MIGRATIONS.at(-1)?.version);
+    expect(cookieJar.has('nosskey_cache_timeout')).toBe(false);
+    // バージョンキーは localStorage だけに持ち、共有 cookie には書かない。
+    expect(localStorage.getItem(migrations.SETTINGS_VERSION_KEY)).toBe(latest);
+    expect(cookieJar.has(migrations.SETTINGS_VERSION_KEY)).toBe(false);
+
+    // マネージャ構築後（MultiStorage 経由）に別タブ起因で読み直しても復活しない。
+    service.getNosskeyManager();
+    window.dispatchEvent(new StorageEvent('storage', { key: 'nosskey_consent_policy' }));
+    expect(get(settings.cacheTimeout)).toBe(settings.DEFAULT_CACHE_TTL_SECONDS);
+    expect(localStorage.getItem('nosskey_cache_timeout')).toBeNull();
+  });
+
+  it('ignores a settings version found only in the shared cookie', async () => {
+    // 埋め込み iframe などが共有 cookie にバージョンを書いていても、スタンドアロンは
+    // 自分の localStorage が未移行なら移行する（cookie のバージョンを信用しない）。
+    const { settings, migrations } = await freshImport(
+      { nosskey_cache_timeout: '300', nosskey_cache_secrets: 'true' },
+      { nosskey_settings_version: '2' }
+    );
+    expect(localStorage.getItem('nosskey_cache_timeout')).toBeNull();
+    expect(localStorage.getItem('nosskey_cache_secrets')).toBeNull();
+    expect(get(settings.cacheTimeout)).toBe(settings.DEFAULT_CACHE_TTL_SECONDS);
+    expect(localStorage.getItem(migrations.SETTINGS_VERSION_KEY)).toBe(
+      String(migrations.SETTINGS_MIGRATIONS.at(-1)?.version)
+    );
+  });
+
+  it('does not touch the shared cookie mirror when initialized inside an iframe', async () => {
+    // 埋め込み iframe のパーティション分割された localStorage は未移行でも、共有 cookie
+    // にはスタンドアロンで移行後にユーザーが設定した 300 が入っている。消してはいけない。
+    const topSpy = vi.spyOn(window, 'top', 'get').mockReturnValue({} as Window);
+    try {
+      const { migrations } = await freshImport(
+        { nosskey_cache_timeout: '300' },
+        { nosskey_cache_timeout: '300' }
+      );
+      expect(cookieJar.get('nosskey_cache_timeout')).toBe('300');
+      expect(cookieJar.has(migrations.SETTINGS_VERSION_KEY)).toBe(false);
+      // 自分のパーティションの localStorage は移行する。
+      expect(localStorage.getItem('nosskey_cache_timeout')).toBeNull();
+    } finally {
+      topSpy.mockRestore();
+    }
+  });
+
+  it('migrates only localStorage after a grant that keeps MultiStorage (Firefox)', async () => {
+    // Firefox はグラントで window.localStorage がパーティション解除され、マネージャは
+    // MultiStorage のまま。iframe 内なので共有 cookie は触らず、localStorage だけ移行する。
+    const topSpy = vi.spyOn(window, 'top', 'get').mockReturnValue({} as Window);
+    try {
+      const { app, migrations, service } = await freshImport();
+      service.getNosskeyManager();
+      localStorage.removeItem(migrations.SETTINGS_VERSION_KEY);
+      localStorage.setItem('nosskey_cache_timeout', '300');
+      cookieJar.set('nosskey_cache_timeout', '300');
+      app.migrateSettingsStorage();
+      expect(localStorage.getItem('nosskey_cache_timeout')).toBeNull();
+      expect(cookieJar.get('nosskey_cache_timeout')).toBe('300');
+      expect(cookieJar.has(migrations.SETTINGS_VERSION_KEY)).toBe(false);
+    } finally {
+      topSpy.mockRestore();
+    }
+  });
+
+  it('does not migrate the Safari cookie-only storage after a grant', async () => {
+    // 移行後にユーザーが自分で 300 を選び、cookie ミラーにも書かれた状態。
+    // Safari の iframe はグラント後に CookieStorage 単体を読む。バージョンの cookie が
+    // 期限切れでも、そこでマイグレーションを流して 300 を消してはいけない。
+    const { app, settings, migrations, service } = await freshImport();
+    const manager = service.getNosskeyManager();
+    settings.cacheTimeout.set(300);
+    expect(cookieJar.get('nosskey_cache_timeout')).toBe('300');
+    cookieJar.delete(migrations.SETTINGS_VERSION_KEY);
+
+    manager.setStorageOptions({ storage: service.getCookieStorage() });
+    app.migrateSettingsStorage();
+    app.reloadSettings();
+    expect(get(settings.cacheTimeout)).toBe(300);
+    expect(cookieJar.get('nosskey_cache_timeout')).toBe('300');
+  });
+
+  it('migrates legacy defaults before the cache settings are loaded', async () => {
+    // 初期化時の配線（呼び出し自体と読み込みより前という順序）を担保する。
+    const { settings, migrations } = await freshImport({
+      nosskey_cache_timeout: '300',
+      nosskey_cache_secrets: 'true',
+    });
+    expect(get(settings.cacheTimeout)).toBe(settings.DEFAULT_CACHE_TTL_SECONDS);
+    expect(get(settings.cacheSecrets)).toBe(true);
+    expect(localStorage.getItem('nosskey_cache_timeout')).toBeNull();
+    expect(localStorage.getItem('nosskey_cache_secrets')).toBeNull();
+    const latest = migrations.SETTINGS_MIGRATIONS.at(-1)?.version;
+    expect(localStorage.getItem(migrations.SETTINGS_VERSION_KEY)).toBe(String(latest));
+  });
+
+  it('does not write default cache settings back on startup', async () => {
+    // キーが無い＝既定値利用者のまま保たれ、将来の既定値変更が自動で反映される。
+    await freshImport();
+    expect(localStorage.getItem('nosskey_cache_timeout')).toBeNull();
+    expect(localStorage.getItem('nosskey_cache_secrets')).toBeNull();
+  });
+
+  it('persists cache settings once the user changes them', async () => {
+    const { settings } = await freshImport();
+    settings.cacheTimeout.set(600);
+    settings.cacheSecrets.set(false);
+    expect(localStorage.getItem('nosskey_cache_timeout')).toBe('600');
+    expect(localStorage.getItem('nosskey_cache_secrets')).toBe('false');
+  });
+
+  it('keeps loading saved settings when the migration throws', async () => {
+    // マイグレーション失敗が後続の読み込み・購読を巻き込まないこと。
+    vi.doMock('./settings-migrations.js', () => ({
+      runSettingsMigrations: () => {
+        throw new Error('quota');
+      },
+      SETTINGS_MIGRATIONS: [],
+      SETTINGS_VERSION_KEY: 'nosskey_settings_version',
+    }));
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const { settings } = await freshImport({ nosskey_cache_timeout: '60' });
+      expect(get(settings.cacheTimeout)).toBe(60);
+      expect(errorSpy).toHaveBeenCalledWith(
+        '設定のマイグレーションに失敗しました:',
+        expect.any(Error)
+      );
+      settings.cacheTimeout.set(120);
+      expect(localStorage.getItem('nosskey_cache_timeout')).toBe('120');
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 });
 

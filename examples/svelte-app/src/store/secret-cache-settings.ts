@@ -18,8 +18,12 @@ export const MIN_CACHE_TTL_SECONDS = 10;
  * 1 時間で頭打ちにする。長すぎる TTL は平文鍵がメモリに残る時間を不必要に延ばす。
  */
 export const MAX_CACHE_TTL_SECONDS = 3600;
-/** キャッシュ TTL（秒）の既定値（5 分）。不正値はここへ倒す。 */
-export const DEFAULT_CACHE_TTL_SECONDS = 300;
+/**
+ * キャッシュ TTL（秒）の既定値（30 分）。不正値はここへ倒す。
+ * 5 分では操作のたびにパスキー再認証が頻発するため延長した。上限
+ * （`MAX_CACHE_TTL_SECONDS` = 1 時間）の範囲内に収めている。
+ */
+export const DEFAULT_CACHE_TTL_SECONDS = 1800;
 
 /**
  * キャッシュ TTL（秒）を許容範囲へクランプする純粋関数。
@@ -33,6 +37,23 @@ export function clampCacheTimeout(seconds: number): number {
   if (seconds < MIN_CACHE_TTL_SECONDS) return MIN_CACHE_TTL_SECONDS;
   if (seconds > MAX_CACHE_TTL_SECONDS) return MAX_CACHE_TTL_SECONDS;
   return Math.floor(seconds);
+}
+
+/**
+ * 設定画面の入力文字列を TTL（秒）として解釈する。許容範囲内の整数でなければ
+ * `null` を返す（空欄・非数値・小数・範囲外）。
+ *
+ * `clampCacheTimeout` と違い丸めない。ユーザーが入力した値を黙って端へ丸めて
+ * 「保存しました」と出すと、意図と違う値が保存されたことに気づけないため、
+ * 呼び出し側で警告して保存を見送る。
+ */
+export function parseCacheTimeoutInput(raw: string): number | null {
+  const trimmed = raw.trim();
+  // 10 進の数字だけを受け付ける（Number() だと '0x100' '1e3' '600.0' も通るため）。
+  if (!/^\d+$/.test(trimmed)) return null;
+  const value = Number(trimmed);
+  if (value < MIN_CACHE_TTL_SECONDS || value > MAX_CACHE_TTL_SECONDS) return null;
+  return value;
 }
 
 /** 秘密鍵情報をメモリにキャッシュするか。 */
