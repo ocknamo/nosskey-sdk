@@ -8,6 +8,15 @@ import {
   MIN_CACHE_TTL_SECONDS,
 } from './secret-cache-settings.js';
 
+describe('DEFAULT_CACHE_TTL_SECONDS', () => {
+  it('is 30 minutes and lies within the allowed range', () => {
+    expect(DEFAULT_CACHE_TTL_SECONDS).toBe(30 * 60);
+    expect(DEFAULT_CACHE_TTL_SECONDS).toBeGreaterThanOrEqual(MIN_CACHE_TTL_SECONDS);
+    expect(DEFAULT_CACHE_TTL_SECONDS).toBeLessThanOrEqual(MAX_CACHE_TTL_SECONDS);
+    expect(clampCacheTimeout(DEFAULT_CACHE_TTL_SECONDS)).toBe(DEFAULT_CACHE_TTL_SECONDS);
+  });
+});
+
 describe('clampCacheTimeout', () => {
   it('keeps values within the allowed range unchanged', () => {
     expect(clampCacheTimeout(MIN_CACHE_TTL_SECONDS)).toBe(MIN_CACHE_TTL_SECONDS);

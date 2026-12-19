@@ -5,6 +5,7 @@ import {
   cacheSecrets,
   cacheTimeout,
   clampCacheTimeout,
+  DEFAULT_CACHE_TTL_SECONDS,
   MAX_CACHE_TTL_SECONDS,
   MIN_CACHE_TTL_SECONDS,
 } from '../../store/secret-cache-settings.js';
@@ -16,7 +17,7 @@ import SettingMessage from '../ui/SettingMessage.svelte';
 let cacheSettingMessage = $state('');
 let cacheMessageType = $state<'success' | 'error'>('success');
 let isCaching = $state(true);
-let timeoutSeconds = $state(300); // デフォルト5分（300秒）
+let timeoutSeconds = $state(DEFAULT_CACHE_TTL_SECONDS); // 直後の subscribe でストア値に同期される
 
 // ストアを監視して更新
 cacheSecrets.subscribe((value) => {

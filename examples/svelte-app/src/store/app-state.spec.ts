@@ -10,6 +10,7 @@ import {
   isLoggedIn,
   isScreenName,
   loginWith,
+  migrateLegacyCacheTimeoutDefault,
   publicKey,
   reloadSettings,
   restoreLoginState,
@@ -18,6 +19,7 @@ import {
 import {
   cacheSecrets,
   cacheTimeout,
+  DEFAULT_CACHE_TTL_SECONDS,
   MAX_CACHE_TTL_SECONDS,
   MIN_CACHE_TTL_SECONDS,
 } from './secret-cache-settings.js';
@@ -57,7 +59,7 @@ beforeEach(() => {
   trustedOrigins.set([]);
   consentPolicy.set({ connect: 'ask', signEvent: 'ask', nip44: 'ask', nip04: 'ask' });
   cacheSecrets.set(true);
-  cacheTimeout.set(300);
+  cacheTimeout.set(DEFAULT_CACHE_TTL_SECONDS);
 });
 
 describe('isScreenName', () => {
@@ -112,13 +114,13 @@ describe('reloadSettings', () => {
     });
     expect(get(trustedOrigins)).toEqual([]);
     expect(get(cacheSecrets)).toBe(true);
-    expect(get(cacheTimeout)).toBe(300);
+    expect(get(cacheTimeout)).toBe(DEFAULT_CACHE_TTL_SECONDS);
   });
 
   it('falls back to the default cache timeout when the stored value is corrupt', () => {
     grantFirstPartyStorage({ nosskey_cache_timeout: 'not-a-number' });
     reloadSettings();
-    expect(get(cacheTimeout)).toBe(300);
+    expect(get(cacheTimeout)).toBe(DEFAULT_CACHE_TTL_SECONDS);
   });
 
   it('clamps a tampered oversized cache timeout to the maximum', () => {
@@ -132,6 +134,60 @@ describe('reloadSettings', () => {
     grantFirstPartyStorage({ nosskey_cache_timeout: '-100' });
     reloadSettings();
     expect(get(cacheTimeout)).toBe(MIN_CACHE_TTL_SECONDS);
+  });
+});
+
+describe('migrateLegacyCacheTimeoutDefault', () => {
+  it('replaces the legacy 300s default with the new default once', () => {
+    // 旧バージョンは初回ロード時に既定値 '300' を書き戻していたため、既存ユーザーの
+    // ストレージには '300' が残っている。新既定値へ 1 回だけ移行すること。
+    const storage = createFakeStorage({ nosskey_cache_timeout: '300' });
+    migrateLegacyCacheTimeoutDefault(storage);
+    expect(storage.getItem('nosskey_cache_timeout')).toBe(String(DEFAULT_CACHE_TTL_SECONDS));
+
+    // 移行後に明示的に 300 を選んだ設定は上書きされない。
+    storage.setItem('nosskey_cache_timeout', '300');
+    migrateLegacyCacheTimeoutDefault(storage);
+    expect(storage.getItem('nosskey_cache_timeout')).toBe('300');
+  });
+
+  it('leaves a non-legacy stored value untouched', () => {
+    const storage = createFakeStorage({ nosskey_cache_timeout: '600' });
+    migrateLegacyCacheTimeoutDefault(storage);
+    expect(storage.getItem('nosskey_cache_timeout')).toBe('600');
+  });
+
+  it('marks fresh storage as migrated so a later explicit 300 is respected', () => {
+    const storage = createFakeStorage();
+    migrateLegacyCacheTimeoutDefault(storage);
+    expect(storage.getItem('nosskey_cache_timeout')).toBeNull();
+
+    storage.setItem('nosskey_cache_timeout', '300');
+    migrateLegacyCacheTimeoutDefault(storage);
+    expect(storage.getItem('nosskey_cache_timeout')).toBe('300');
+  });
+
+  it('is a no-op without a storage handle', () => {
+    expect(() => migrateLegacyCacheTimeoutDefault(null)).not.toThrow();
+  });
+
+  it('runs during module initialization before the cache timeout is loaded', async () => {
+    // 初期化時の配線（呼び出し自体と cacheTimeout 読み込みより前という順序）を担保する。
+    localStorage.clear();
+    localStorage.setItem('nosskey_cache_timeout', '300');
+    vi.resetModules();
+    try {
+      await import('./app-state.js');
+      const settings = await import('./secret-cache-settings.js');
+      expect(get(settings.cacheTimeout)).toBe(settings.DEFAULT_CACHE_TTL_SECONDS);
+      expect(localStorage.getItem('nosskey_cache_timeout')).toBe(
+        String(settings.DEFAULT_CACHE_TTL_SECONDS)
+      );
+      expect(localStorage.getItem('nosskey_cache_timeout_default_migrated')).toBe('1');
+    } finally {
+      localStorage.clear();
+      vi.resetModules();
+    }
   });
 });
 

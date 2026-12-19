@@ -1,5 +1,9 @@
 import { NosskeyManager } from 'nosskey-sdk';
-import { cacheSecrets, cacheTimeout } from '../store/secret-cache-settings.js';
+import {
+  cacheSecrets,
+  cacheTimeout,
+  DEFAULT_CACHE_TTL_SECONDS,
+} from '../store/secret-cache-settings.js';
 import { CookieStorage } from './cookie-storage.js';
 import { MultiStorage } from './multi-storage.js';
 
@@ -24,7 +28,7 @@ export function getCookieStorage(): CookieStorage {
 
 // 設定の現在の値
 let currentCacheEnabled = true;
-let currentCacheTimeout = 300;
+let currentCacheTimeout = DEFAULT_CACHE_TTL_SECONDS;
 
 // キャッシュ設定の更新関数
 function updateCacheSettings() {

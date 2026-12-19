@@ -18,8 +18,12 @@ export const MIN_CACHE_TTL_SECONDS = 10;
  * 1 時間で頭打ちにする。長すぎる TTL は平文鍵がメモリに残る時間を不必要に延ばす。
  */
 export const MAX_CACHE_TTL_SECONDS = 3600;
-/** キャッシュ TTL（秒）の既定値（5 分）。不正値はここへ倒す。 */
-export const DEFAULT_CACHE_TTL_SECONDS = 300;
+/**
+ * キャッシュ TTL（秒）の既定値（30 分）。不正値はここへ倒す。
+ * 5 分では操作のたびにパスキー再認証が頻発するため延長した。上限
+ * （`MAX_CACHE_TTL_SECONDS` = 1 時間）の範囲内に収めている。
+ */
+export const DEFAULT_CACHE_TTL_SECONDS = 1800;
 
 /**
  * キャッシュ TTL（秒）を許容範囲へクランプする純粋関数。
