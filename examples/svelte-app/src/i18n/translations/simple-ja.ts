@@ -106,6 +106,8 @@ export const simpleJa: DeepPartial<TranslationData> = {
     howToLogin:
       '各アプリのログイン画面で「Nosskey」を選ぶと、nosskey.app を通してログインします（必要に応じて確認画面が表示されます）。リカバリーキーがアプリに渡ることはありません。',
     descriptions: {
+      tentacle:
+        'Nostr の投稿を、届いた接続先サーバーと結びつけて表示する Web ビューワーです。サーバーごとの雰囲気を眺めて楽しめます。',
       yakitofu: 'バッジを作成して、ほかのユーザーに贈れるアプリです。',
     },
   },

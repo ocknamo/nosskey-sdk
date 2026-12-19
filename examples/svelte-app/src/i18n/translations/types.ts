@@ -242,8 +242,11 @@ export interface TranslationData {
     descriptions: {
       combine: string;
       ehagaki: string;
+      hyugaPuzzle: string;
       nosquerade: string;
       nostrAdventTree: string;
+      showstr: string;
+      tentacle: string;
       xIsDown: string;
       yakitofu: string;
     };
