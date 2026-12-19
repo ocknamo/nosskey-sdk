@@ -98,6 +98,8 @@ export const ja: TranslationData = {
       disabled: '秘密鍵をキャッシュしない',
       saved: '設定を保存しました',
       timeoutLabel: 'キャッシュ時間（秒）',
+      timeoutOutOfRange:
+        'キャッシュ時間は {min}〜{max} 秒の整数で入力してください。設定は変更されていません。',
       clearTitle: 'キャッシュのクリア',
       clearDescription:
         '現在のシークレットキーのキャッシュをクリアします。次回の操作時に再認証が必要になります。',

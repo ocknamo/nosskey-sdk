@@ -39,6 +39,23 @@ export function clampCacheTimeout(seconds: number): number {
   return Math.floor(seconds);
 }
 
+/**
+ * 設定画面の入力文字列を TTL（秒）として解釈する。許容範囲内の整数でなければ
+ * `null` を返す（空欄・非数値・小数・範囲外）。
+ *
+ * `clampCacheTimeout` と違い丸めない。ユーザーが入力した値を黙って端へ丸めて
+ * 「保存しました」と出すと、意図と違う値が保存されたことに気づけないため、
+ * 呼び出し側で警告して保存を見送る。
+ */
+export function parseCacheTimeoutInput(raw: string): number | null {
+  const trimmed = raw.trim();
+  // 10 進の数字だけを受け付ける（Number() だと '0x100' '1e3' '600.0' も通るため）。
+  if (!/^\d+$/.test(trimmed)) return null;
+  const value = Number(trimmed);
+  if (value < MIN_CACHE_TTL_SECONDS || value > MAX_CACHE_TTL_SECONDS) return null;
+  return value;
+}
+
 /** 秘密鍵情報をメモリにキャッシュするか。 */
 export const cacheSecrets = writable<boolean>(true);
 

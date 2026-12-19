@@ -98,6 +98,8 @@ export const en: TranslationData = {
       disabled: 'Do not cache secret key',
       saved: 'Settings saved',
       timeoutLabel: 'Cache Duration (seconds)',
+      timeoutOutOfRange:
+        'Enter a whole number of seconds between {min} and {max}. The setting was not changed.',
       clearTitle: 'Clear Cache',
       clearDescription:
         'Clear the current secret key cache. You will need to re-authenticate on next operation.',

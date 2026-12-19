@@ -52,6 +52,8 @@ export const simpleJa: DeepPartial<TranslationData> = {
       enabled: '認証を一定時間記憶する',
       disabled: '毎回認証する',
       timeoutLabel: '記憶する時間（秒）',
+      timeoutOutOfRange:
+        '記憶する時間は {min}〜{max} 秒の整数で入力してください。設定は変更されていません。',
       clearTitle: '記憶した認証のクリア',
       clearDescription: '記憶している認証をクリアします。次回の操作時に再認証が必要になります。',
       clearButton: '認証をクリア',
