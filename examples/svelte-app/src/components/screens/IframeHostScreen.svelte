@@ -3,7 +3,7 @@ import { onDestroy, onMount } from 'svelte';
 import { i18n } from '../../i18n/i18n-store.js';
 import { isEmbeddedIframeMode, pendingConsent, startIframeHost } from '../../iframe-mode.js';
 import { getCookieStorage, getNosskeyManager } from '../../services/nosskey-manager.service.js';
-import { reloadSettings } from '../../store/app-state.js';
+import { migrateSettingsStorage, reloadSettings } from '../../store/app-state.js';
 import { buildScreenUrl } from '../../utils/app-navigation.js';
 import { decideKeyRecovery, shouldRevealOnDetection } from '../../utils/key-recovery.js';
 import { isLikelyWebKit } from '../../utils/user-agent.js';
@@ -230,6 +230,12 @@ function applyStorageGrant(handle: StorageAccessHandle | null): void {
   // app settings so consent policy, trusted origins and cache options resolve
   // through that same storage — the one the relay sync already reads via
   // manager.getStorageOptions().storage.
+  // Module init only migrated the partitioned storage, so bring the
+  // first-party values up to the current schema before reading them.
+  // (Skipped for Safari's CookieStorage, and the shared cookie mirror is never
+  // migrated from an iframe: the standalone tab migrates it together with its
+  // localStorage. See resolveSettingsMigrationTargets.)
+  migrateSettingsStorage();
   reloadSettings();
   if (manager.hasKeyInfo()) {
     uiState = 'granted';

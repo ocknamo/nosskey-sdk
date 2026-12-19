@@ -1,6 +1,10 @@
 import type { NostrKeyInfo } from 'nosskey-sdk';
 import { get, writable } from 'svelte/store';
-import { getNosskeyManager, resolveStorageHandle } from '../services/nosskey-manager.service.js';
+import {
+  getNosskeyManager,
+  resolveSettingsMigrationTargets,
+  resolveStorageHandle,
+} from '../services/nosskey-manager.service.js';
 import { normalizeThemeMode, type ThemeMode } from '../theme/palettes.js';
 import { refreshAccounts } from './accounts.js';
 import {
@@ -9,7 +13,7 @@ import {
   clampCacheTimeout,
   DEFAULT_CACHE_TTL_SECONDS,
 } from './secret-cache-settings.js';
-import { runSettingsMigrations } from './settings-migrations.js';
+import { runSettingsMigrations, SETTINGS_MIGRATIONS } from './settings-migrations.js';
 
 export type ScreenName = 'account' | 'settings' | 'key' | 'apps' | 'iframe';
 
@@ -226,15 +230,52 @@ function loadConsentPolicy(): ConsentPolicy {
   }
 }
 
-// 初期化
-try {
-  // 設定の読み込みより前に保存値のスキーマを最新へ移行する。setItem 失敗（容量超過等）
-  // で後続の読み込みまで巻き込み、保存値ではなく既定値で動いてしまわないよう個別に捕捉する。
+/**
+ * 設定ストレージの保存値を最新スキーマへ移行する。適用先（バージョンキーの保存先、
+ * cookie ミラーを含めるか、Safari の cookie 単体を除外するか）は
+ * `resolveSettingsMigrationTargets()` が決める。
+ *
+ * モジュール初期化時に加え、埋め込み iframe が Storage Access グラントで
+ * first-party ストレージへ切り替えた直後（`reloadSettings` の前）にも呼ぶ。
+ * `reloadSettings` 自体は「読み込み中にストレージへ書き込まない」契約を持つため、
+ * その中では呼ばない。setItem 失敗（容量超過等）で後続の読み込みまで巻き込み、
+ * 保存値ではなく既定値で動いてしまわないよう例外はここで捕捉する。
+ */
+export function migrateSettingsStorage(): void {
   try {
-    runSettingsMigrations(resolveSettingsStorage());
+    const targets = resolveSettingsMigrationTargets();
+    if (!targets) return;
+    runSettingsMigrations(targets.data, SETTINGS_MIGRATIONS, targets.version);
   } catch (e) {
     console.error('設定のマイグレーションに失敗しました:', e);
   }
+}
+
+/**
+ * 値が「変わったとき」だけ `onChange` を呼ぶよう購読する。Svelte の `subscribe` は
+ * 登録直後に現在値で 1 回同期呼び出しするため、そのまま永続化に使うと読み込んだ
+ * 既定値までストレージへ書き戻してしまう。初回呼び出しを読み飛ばすことで、
+ * 「キーが無い＝既定値を使っている」「キーがある＝ユーザーが自分で設定した」を
+ * 区別できるようにし、将来既定値を変えたときに既定値利用者だけへ自動で反映させる。
+ */
+function subscribeToChanges<T>(
+  store: { subscribe: (run: (value: T) => void) => unknown },
+  onChange: (value: T) => void
+): void {
+  let initial = true;
+  store.subscribe((value) => {
+    if (initial) {
+      initial = false;
+      return;
+    }
+    onChange(value);
+  });
+}
+
+// 初期化
+try {
+  // 設定の読み込みより前に保存値のスキーマを最新へ移行する。
+  migrateSettingsStorage();
   cacheSecrets.set(loadCacheSecretsSetting());
   cacheTimeout.set(loadCacheTimeoutSetting());
 
@@ -255,13 +296,14 @@ try {
     currentTheme.set(loadThemeSetting());
   }
 
-  // 設定が変更されたら保存
-  cacheSecrets.subscribe((value) => {
+  // 設定が変更されたら保存。キャッシュ設定は既定値を書き戻さず、ユーザーが変更した
+  // ときだけ保存する（subscribeToChanges 参照）。
+  subscribeToChanges(cacheSecrets, (value) => {
     if (applyingExternalUpdate) return;
     resolveSettingsStorage()?.setItem('nosskey_cache_secrets', String(value));
   });
 
-  cacheTimeout.subscribe((value) => {
+  subscribeToChanges(cacheTimeout, (value) => {
     if (applyingExternalUpdate) return;
     resolveSettingsStorage()?.setItem('nosskey_cache_timeout', String(value));
   });

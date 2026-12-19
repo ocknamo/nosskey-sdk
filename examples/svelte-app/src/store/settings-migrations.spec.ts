@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from 'vitest';
-import { DEFAULT_CACHE_TTL_SECONDS } from './secret-cache-settings.js';
 import {
   runSettingsMigrations,
   SETTINGS_MIGRATIONS,
@@ -113,13 +112,24 @@ describe('runSettingsMigrations (generic runner)', () => {
   it('is a no-op without a storage handle', () => {
     expect(() => runSettingsMigrations(null)).not.toThrow();
   });
+
+  it('reads and writes the version only in versionStorage when given', () => {
+    const log: number[] = [];
+    const data = createFakeStorage({ [SETTINGS_VERSION_KEY]: '99' });
+    const versions = createFakeStorage();
+    runSettingsMigrations(data, recordingMigrations(log), versions);
+    // data 側のバージョンは無視され、versionStorage に記録される。
+    expect(log).toEqual([1, 2, 3]);
+    expect(versions.getItem(SETTINGS_VERSION_KEY)).toBe('3');
+    expect(data.getItem(SETTINGS_VERSION_KEY)).toBe('99');
+  });
 });
 
 describe('migration v1: legacy cache TTL default', () => {
-  it('replaces the legacy 300s default with the new default', () => {
+  it('removes the legacy 300s default so the current default applies', () => {
     const storage = createFakeStorage({ nosskey_cache_timeout: '300' });
     runSettingsMigrations(storage);
-    expect(storage.getItem('nosskey_cache_timeout')).toBe(String(DEFAULT_CACHE_TTL_SECONDS));
+    expect(storage.getItem('nosskey_cache_timeout')).toBeNull();
     expect(storage.getItem(SETTINGS_VERSION_KEY)).toBe(String(LATEST));
   });
 
@@ -137,14 +147,41 @@ describe('migration v1: legacy cache TTL default', () => {
     expect(storage.getItem('nosskey_cache_timeout')).toBe('600');
   });
 
-  it('marks fresh storage as up to date without writing a cache timeout', () => {
+  it('marks fresh storage as up to date without writing any cache setting', () => {
     const storage = createFakeStorage();
     runSettingsMigrations(storage);
     expect(storage.getItem('nosskey_cache_timeout')).toBeNull();
+    expect(storage.getItem('nosskey_cache_secrets')).toBeNull();
     expect(storage.getItem(SETTINGS_VERSION_KEY)).toBe(String(LATEST));
 
     storage.setItem('nosskey_cache_timeout', '300');
     runSettingsMigrations(storage);
     expect(storage.getItem('nosskey_cache_timeout')).toBe('300');
+  });
+});
+
+describe('migration v2: legacy cache-enabled default', () => {
+  it('removes the legacy default true', () => {
+    const storage = createFakeStorage({ nosskey_cache_secrets: 'true' });
+    runSettingsMigrations(storage);
+    expect(storage.getItem('nosskey_cache_secrets')).toBeNull();
+  });
+
+  it('keeps an explicit false', () => {
+    const storage = createFakeStorage({ nosskey_cache_secrets: 'false' });
+    runSettingsMigrations(storage);
+    expect(storage.getItem('nosskey_cache_secrets')).toBe('false');
+  });
+
+  it('runs on storage already at v1 without re-running v1', () => {
+    const storage = createFakeStorage({
+      [SETTINGS_VERSION_KEY]: '1',
+      nosskey_cache_timeout: '300',
+      nosskey_cache_secrets: 'true',
+    });
+    runSettingsMigrations(storage);
+    expect(storage.getItem('nosskey_cache_timeout')).toBe('300');
+    expect(storage.getItem('nosskey_cache_secrets')).toBeNull();
+    expect(storage.getItem(SETTINGS_VERSION_KEY)).toBe('2');
   });
 });

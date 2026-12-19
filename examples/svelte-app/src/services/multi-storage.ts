@@ -22,6 +22,11 @@ export class MultiStorage implements Storage {
     this.#mirrors = options.mirrors;
   }
 
+  /** ミラーを介さない primary ストレージ（ミラーに共有したくない値の読み書き用）。 */
+  get primary(): Storage {
+    return this.#primary;
+  }
+
   /**
    * primary → mirrors の順に探す。ミラーで見つけた値は primary へ書き戻す
    * （以降の読み出しを早くし、ストレージ間の整合性も保つ）。

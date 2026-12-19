@@ -40,6 +40,28 @@ function updateCacheSettings() {
   }
 }
 
+function getLocalStorageBackend(): Storage | null {
+  return typeof window !== 'undefined' && typeof window.localStorage !== 'undefined'
+    ? window.localStorage
+    : null;
+}
+
+/**
+ * マネージャ既定のストレージ（グラント前・スタンドアロン）を組み立てる。
+ * localStorage を primary、CookieStorage をミラーとする dual-write。
+ */
+function createDefaultStorage(): Storage {
+  const cookieStorage = getCookieStorage();
+  const lsBackend = getLocalStorageBackend();
+  // localStorage が無い経路 (SSR / Storage Disabled な Private Browsing 等)
+  // は CookieStorage 単独にフォールバック。ただし CookieStorage の Set-Cookie
+  // 属性は `Secure` 必須なので、HTTPS でないとそもそも書き込みが効かない。
+  // 通常ブラウザでは lsBackend が必ず存在するため本経路は実質テスト/SSR 専用。
+  return lsBackend
+    ? new MultiStorage({ primary: lsBackend, mirrors: [cookieStorage] })
+    : cookieStorage;
+}
+
 // NosskeyManagerのシングルトンインスタンスを取得
 export function getNosskeyManager(): NosskeyManager {
   if (!instance) {
@@ -75,18 +97,7 @@ export function getNosskeyManager(): NosskeyManager {
     // 経由で NostrKeyInfo を読み出せる。CookieStorage の Secure 属性は HTTPS
     // 必須なので、localhost dev では mirror がサイレントに失効する場合がある
     // が MultiStorage が隔離しているため primary 動作は影響を受けない。
-    const cookieStorage = getCookieStorage();
-    const lsBackend =
-      typeof window !== 'undefined' && typeof window.localStorage !== 'undefined'
-        ? window.localStorage
-        : null;
-    // localStorage が無い経路 (SSR / Storage Disabled な Private Browsing 等)
-    // は CookieStorage 単独にフォールバック。ただし CookieStorage の Set-Cookie
-    // 属性は `Secure` 必須なので、HTTPS でないとそもそも書き込みが効かない。
-    // 通常ブラウザでは lsBackend が必ず存在するため本経路は実質テスト/SSR 専用。
-    const storage: Storage = lsBackend
-      ? new MultiStorage({ primary: lsBackend, mirrors: [cookieStorage] })
-      : cookieStorage;
+    const storage = createDefaultStorage();
 
     instance = new NosskeyManager({
       cacheOptions: {
@@ -128,6 +139,61 @@ export function resolveStorageHandle(): Storage | null {
   const handle = peekNosskeyManager()?.getStorageOptions().storage;
   if (handle) return handle;
   return typeof window !== 'undefined' ? window.localStorage : null;
+}
+
+/** トップレベルのウィンドウか（iframe に埋め込まれていないか。同一オリジンの iframe も埋め込み扱い）。 */
+function isTopLevelWindow(): boolean {
+  if (typeof window === 'undefined') return true;
+  try {
+    return window.self === window.top;
+  } catch {
+    // cross-origin の top 参照で例外になるブラウザは埋め込みとみなす。
+    return false;
+  }
+}
+
+/** 設定マイグレーションの適用先。 */
+export interface SettingsMigrationTargets {
+  /** 旧値の読み取り・削除を行うストレージ。 */
+  data: Storage;
+  /** 移行済みバージョンを読み書きするストレージ。 */
+  version: Storage;
+}
+
+/**
+ * 設定マイグレーションの適用先を解決する。適用すべきでない場合は null。
+ *
+ * 設定は localStorage を primary、cookie をミラーとする MultiStorage を通って
+ * 保存される（cookie は Safari の埋め込み iframe から読むための写し）。ただし
+ * cookie はパーティション分割されず、スタンドアロンと埋め込み iframe で共有される
+ * のに対し、localStorage は埋め込み iframe ではパーティション分割される。そこで:
+ *
+ * - バージョンキーは localStorage（primary）だけで読み書きする。cookie で共有すると、
+ *   iframe が先に書いたバージョンを見てスタンドアロンが自分の localStorage の移行を
+ *   読み飛ばしてしまう。
+ * - 旧値の削除はトップレベル（スタンドアロン）でだけ cookie ミラーにも及ぼす。
+ *   埋め込み iframe から共有 cookie を移行すると、自分のパーティションのバージョンが
+ *   無いだけで、スタンドアロンで移行後にユーザーが設定した値を旧既定値と誤認して
+ *   消してしまう。
+ * - CookieStorage 単体（Safari の iframe がグラント後に読む先）には適用しない。
+ *   cookie ミラーの移行はスタンドアロン側の初期化時に済む。
+ *
+ * マネージャ未構築時（モジュール初期化時）も、マネージャと同じ構成を組み立てる。
+ */
+export function resolveSettingsMigrationTargets(): SettingsMigrationTargets | null {
+  const topLevel = isTopLevelWindow();
+  const handle = peekNosskeyManager()?.getStorageOptions().storage;
+  if (handle) {
+    if (handle instanceof CookieStorage) return null;
+    if (handle instanceof MultiStorage) {
+      return { data: topLevel ? handle : handle.primary, version: handle.primary };
+    }
+    // Chromium のグラント後: handle.localStorage（first-party の localStorage そのもの）
+    return { data: handle, version: handle };
+  }
+  const lsBackend = getLocalStorageBackend();
+  if (!lsBackend) return null;
+  return { data: topLevel ? createDefaultStorage() : lsBackend, version: lsBackend };
 }
 
 // インスタンスのリセット（主にテスト用）。`getCookieStorage()` のシングルトンも
