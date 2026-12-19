@@ -10,7 +10,6 @@ import {
   isLoggedIn,
   isScreenName,
   loginWith,
-  migrateLegacyCacheTimeoutDefault,
   publicKey,
   reloadSettings,
   restoreLoginState,
@@ -137,41 +136,8 @@ describe('reloadSettings', () => {
   });
 });
 
-describe('migrateLegacyCacheTimeoutDefault', () => {
-  it('replaces the legacy 300s default with the new default once', () => {
-    // 旧バージョンは初回ロード時に既定値 '300' を書き戻していたため、既存ユーザーの
-    // ストレージには '300' が残っている。新既定値へ 1 回だけ移行すること。
-    const storage = createFakeStorage({ nosskey_cache_timeout: '300' });
-    migrateLegacyCacheTimeoutDefault(storage);
-    expect(storage.getItem('nosskey_cache_timeout')).toBe(String(DEFAULT_CACHE_TTL_SECONDS));
-
-    // 移行後に明示的に 300 を選んだ設定は上書きされない。
-    storage.setItem('nosskey_cache_timeout', '300');
-    migrateLegacyCacheTimeoutDefault(storage);
-    expect(storage.getItem('nosskey_cache_timeout')).toBe('300');
-  });
-
-  it('leaves a non-legacy stored value untouched', () => {
-    const storage = createFakeStorage({ nosskey_cache_timeout: '600' });
-    migrateLegacyCacheTimeoutDefault(storage);
-    expect(storage.getItem('nosskey_cache_timeout')).toBe('600');
-  });
-
-  it('marks fresh storage as migrated so a later explicit 300 is respected', () => {
-    const storage = createFakeStorage();
-    migrateLegacyCacheTimeoutDefault(storage);
-    expect(storage.getItem('nosskey_cache_timeout')).toBeNull();
-
-    storage.setItem('nosskey_cache_timeout', '300');
-    migrateLegacyCacheTimeoutDefault(storage);
-    expect(storage.getItem('nosskey_cache_timeout')).toBe('300');
-  });
-
-  it('is a no-op without a storage handle', () => {
-    expect(() => migrateLegacyCacheTimeoutDefault(null)).not.toThrow();
-  });
-
-  it('runs during module initialization before the cache timeout is loaded', async () => {
+describe('settings migrations at module initialization', () => {
+  it('migrates stored settings before the cache timeout is loaded', async () => {
     // 初期化時の配線（呼び出し自体と cacheTimeout 読み込みより前という順序）を担保する。
     localStorage.clear();
     localStorage.setItem('nosskey_cache_timeout', '300');
@@ -179,11 +145,13 @@ describe('migrateLegacyCacheTimeoutDefault', () => {
     try {
       await import('./app-state.js');
       const settings = await import('./secret-cache-settings.js');
+      const migrations = await import('./settings-migrations.js');
       expect(get(settings.cacheTimeout)).toBe(settings.DEFAULT_CACHE_TTL_SECONDS);
       expect(localStorage.getItem('nosskey_cache_timeout')).toBe(
         String(settings.DEFAULT_CACHE_TTL_SECONDS)
       );
-      expect(localStorage.getItem('nosskey_cache_timeout_default_migrated')).toBe('1');
+      const latest = migrations.SETTINGS_MIGRATIONS.at(-1)?.version;
+      expect(localStorage.getItem(migrations.SETTINGS_VERSION_KEY)).toBe(String(latest));
     } finally {
       localStorage.clear();
       vi.resetModules();

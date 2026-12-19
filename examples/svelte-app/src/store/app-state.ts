@@ -9,6 +9,7 @@ import {
   clampCacheTimeout,
   DEFAULT_CACHE_TTL_SECONDS,
 } from './secret-cache-settings.js';
+import { runSettingsMigrations } from './settings-migrations.js';
 
 export type ScreenName = 'account' | 'settings' | 'key' | 'apps' | 'iframe';
 
@@ -134,33 +135,6 @@ function loadCacheSecretsSetting(): boolean {
   return saved === null ? true : saved === 'true';
 }
 
-/** 旧既定値（5 分）。既定値を 30 分へ延長した際のマイグレーション判定に使う。 */
-const LEGACY_DEFAULT_CACHE_TTL_SECONDS = 300;
-/** 旧既定値マイグレーションを実施済みかを示すフラグのキー。 */
-const CACHE_TIMEOUT_MIGRATION_KEY = 'nosskey_cache_timeout_default_migrated';
-
-/**
- * 旧既定値（300 秒）が保存されたままのストレージを新既定値へ 1 回だけ移行する。
- *
- * 初期化時に `cacheTimeout.subscribe` が読み込み値を即座に書き戻すため、設定画面を
- * 触っていない既存ユーザーにも旧既定値 '300' が保存されている。そのままでは
- * `DEFAULT_CACHE_TTL_SECONDS` の変更が新規ブラウザにしか効かないので、保存値が
- * 旧既定値と一致する場合に限り新既定値へ置き換える（明示的に 300 を選んだ人とは
- * 区別できないが、許容する）。フラグを立てるので、移行後に改めて 300 を選んだ
- * 設定が上書きされることはない。
- *
- * モジュール初期化時にのみ呼ぶ。`reloadSettings` は「読み込み中にストレージへ
- * 書き込まない」契約（余計な storage イベントを出さない）を持つため、そちらでは
- * 実行しない。
- */
-export function migrateLegacyCacheTimeoutDefault(storage: Storage | null): void {
-  if (!storage || storage.getItem(CACHE_TIMEOUT_MIGRATION_KEY) !== null) return;
-  if (storage.getItem('nosskey_cache_timeout') === String(LEGACY_DEFAULT_CACHE_TTL_SECONDS)) {
-    storage.setItem('nosskey_cache_timeout', String(DEFAULT_CACHE_TTL_SECONDS));
-  }
-  storage.setItem(CACHE_TIMEOUT_MIGRATION_KEY, '1');
-}
-
 // キャッシュタイムアウト設定を読み込む
 function loadCacheTimeoutSetting(): number {
   const saved = resolveSettingsStorage()?.getItem('nosskey_cache_timeout') ?? null;
@@ -254,14 +228,14 @@ function loadConsentPolicy(): ConsentPolicy {
 
 // 初期化
 try {
-  cacheSecrets.set(loadCacheSecretsSetting());
-  // マイグレーションの setItem 失敗（容量超過等）で後続の読み込みまで巻き込み、
-  // ユーザーが保存した TTL ではなく既定値で動いてしまわないよう個別に捕捉する。
+  // 設定の読み込みより前に保存値のスキーマを最新へ移行する。setItem 失敗（容量超過等）
+  // で後続の読み込みまで巻き込み、保存値ではなく既定値で動いてしまわないよう個別に捕捉する。
   try {
-    migrateLegacyCacheTimeoutDefault(resolveSettingsStorage());
+    runSettingsMigrations(resolveSettingsStorage());
   } catch (e) {
-    console.error('キャッシュ時間設定のマイグレーションに失敗しました:', e);
+    console.error('設定のマイグレーションに失敗しました:', e);
   }
+  cacheSecrets.set(loadCacheSecretsSetting());
   cacheTimeout.set(loadCacheTimeoutSetting());
 
   // 埋め込みモード (`?embedded=1&theme=...`) では親の指定を優先し、localStorage への
