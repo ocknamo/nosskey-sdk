@@ -105,6 +105,8 @@ export const simpleEn: DeepPartial<TranslationData> = {
     howToLogin:
       'Choose "Nosskey" on the app\'s login screen to log in through nosskey.app (a confirmation screen appears when needed). Your recovery key is never handed to the app.',
     descriptions: {
+      tentacle:
+        'A web viewer that shows Nostr posts linked to the servers they arrived from, so you can enjoy the feel of each server.',
       yakitofu: 'An app for creating badges and awarding them to other users.',
     },
   },
